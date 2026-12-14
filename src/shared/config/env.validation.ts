@@ -83,6 +83,13 @@ export class EnvironmentVariables {
   @IsOptional()
   AUTH_RATE_LIMIT_ENABLED?: boolean;
 
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  @IsOptional()
+  TRUST_PROXY_HOPS?: number;
+
   @IsString()
   @IsOptional()
   POSTGRES_HOST = 'localhost';

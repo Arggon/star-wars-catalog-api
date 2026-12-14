@@ -35,6 +35,14 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production' })).not.toThrow();
   });
 
+  it('validates optional TRUST_PROXY_HOPS range 0..10', () => {
+    expect(validateEnv(base).TRUST_PROXY_HOPS).toBeUndefined();
+    expect(validateEnv({ ...base, TRUST_PROXY_HOPS: '' }).TRUST_PROXY_HOPS).toBeUndefined();
+    expect(validateEnv({ ...base, TRUST_PROXY_HOPS: '2' }).TRUST_PROXY_HOPS).toBe(2);
+    expect(() => validateEnv({ ...base, TRUST_PROXY_HOPS: '-1' })).toThrow(/TRUST_PROXY_HOPS/);
+    expect(() => validateEnv({ ...base, TRUST_PROXY_HOPS: '11' })).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
   it('defaults DATABASE_SSL_REJECT_UNAUTHORIZED to true', () => {
     expect(validateEnv(base).DATABASE_SSL_REJECT_UNAUTHORIZED).toBe(true);
     expect(

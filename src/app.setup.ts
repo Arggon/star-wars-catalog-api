@@ -10,11 +10,14 @@ export function configureApp(app: INestApplication): void {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
+  const trustProxyHops =
+    config.get<number>('TRUST_PROXY_HOPS') ?? (process.env.RENDER === 'true' ? 2 : 1);
+
   const httpAdapter = app.getHttpAdapter();
   if (httpAdapter.getType() === 'express') {
     const expressApp = httpAdapter.getInstance();
     expressApp.disable('x-powered-by');
-    expressApp.set('trust proxy', 1);
+    expressApp.set('trust proxy', trustProxyHops);
   }
 
   app.use(

@@ -494,4 +494,75 @@ describe('Star Wars Catalog API (e2e)', () => {
         .expect(401);
     });
   });
+
+  describe('multi-hop proxy rate limiting', () => {
+    let proxyApp: INestApplication;
+
+    beforeAll(async () => {
+      const moduleFixture: TestingModule = await Test.createTestingModule({
+        imports: [
+          ConfigModule.forRoot({
+            isGlobal: true,
+            ignoreEnvFile: true,
+            load: [
+              () => ({
+                NODE_ENV: 'test',
+                JWT_SECRET: 'super-secret-e2e-jwt-key-for-tests-12345',
+                JWT_EXPIRES_IN: '1h',
+                TRUST_PROXY_HOPS: 2,
+                AUTH_RATE_LIMIT_ENABLED: true,
+              }),
+            ],
+          }),
+          ScheduleModule.forRoot(),
+          MediatorModule,
+          AuthModule,
+        ],
+      })
+        .overrideProvider(getRepositoryToken(UserEntity))
+        .useValue(mockUsersRepo)
+        .compile();
+
+      proxyApp = moduleFixture.createNestApplication();
+      configureApp(proxyApp);
+      await proxyApp.init();
+    });
+
+    afterAll(async () => {
+      await proxyApp.close();
+    });
+
+    it('keys rate limit on real client IP across rotating edge proxies and ignores spoofed IPs', async () => {
+      const server = proxyApp.getHttpServer();
+
+      for (let i = 0; i < 5; i++) {
+        await request(server)
+          .post('/auth/login')
+          .set('X-Forwarded-For', `198.51.100.77, 172.70.1.${i + 1}`)
+          .send({ email: 'nope@starwars.dev', password: 'wrong' })
+          .expect(401);
+      }
+
+      for (let i = 0; i < 5; i++) {
+        await request(server)
+          .post('/auth/login')
+          .set('X-Forwarded-For', `1.2.3.${i + 1}, 198.51.100.77, 172.70.2.${i + 1}`)
+          .send({ email: 'nope@starwars.dev', password: 'wrong' })
+          .expect(401);
+      }
+
+      const blocked = await request(server)
+        .post('/auth/login')
+        .set('X-Forwarded-For', '9.9.9.9, 198.51.100.77, 172.70.3.9')
+        .send({ email: 'nope@starwars.dev', password: 'wrong' })
+        .expect(429);
+      expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+
+      await request(server)
+        .post('/auth/login')
+        .set('X-Forwarded-For', '198.51.100.88, 172.70.1.1')
+        .send({ email: 'nope@starwars.dev', password: 'wrong' })
+        .expect(401);
+    });
+  });
 });
