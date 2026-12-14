@@ -29,6 +29,7 @@ interface RequestLike {
   method: string;
   baseUrl?: string;
   path?: string;
+  headers?: Record<string, string | string[] | undefined>;
   socket?: { remoteAddress?: string };
 }
 
@@ -58,7 +59,8 @@ export class RateLimitGuard implements CanActivate {
     const req = http.getRequest<RequestLike>();
     const res = http.getResponse<ResponseLike>();
     const now = Date.now();
-    const key = `${req.ip ?? req.socket?.remoteAddress ?? 'unknown'}|${req.method}:${req.baseUrl ?? ''}${req.path ?? ''}`;
+    const clientIp = this.resolveClientIp(req);
+    const key = `${clientIp}|${req.method}:${req.baseUrl ?? ''}${req.path ?? ''}`;
 
     let bucket = this.buckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
@@ -79,6 +81,18 @@ export class RateLimitGuard implements CanActivate {
       );
     }
     return true;
+  }
+
+  private resolveClientIp(req: RequestLike): string {
+    const isRender = (this.config.get<string>('RENDER') ?? process.env.RENDER) === 'true';
+    if (isRender) {
+      const cfHeader = req.headers?.['cf-connecting-ip'];
+      const cfIp = (Array.isArray(cfHeader) ? cfHeader[0] : cfHeader)?.trim();
+      if (cfIp) {
+        return cfIp;
+      }
+    }
+    return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
   }
 
   private isEnabled(): boolean {

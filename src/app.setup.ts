@@ -11,7 +11,7 @@ export function configureApp(app: INestApplication): void {
     .filter(Boolean);
 
   const trustProxyHops =
-    config.get<number>('TRUST_PROXY_HOPS') ?? (process.env.RENDER === 'true' ? 2 : 1);
+    config.get<number>('TRUST_PROXY_HOPS') ?? (process.env.RENDER === 'true' ? 3 : 1);
 
   const httpAdapter = app.getHttpAdapter();
   if (httpAdapter.getType() === 'express') {
