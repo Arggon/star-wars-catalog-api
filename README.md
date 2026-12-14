@@ -4,6 +4,15 @@ REST API built with **NestJS**, **PostgreSQL**, **TypeORM**, **JWT RBAC**, and *
 
 Designed around **Vertical Slice Architecture + CQRS + Mediator pattern** (`@nestjs/cqrs`).
 
+## Live Deployment (Render + Neon)
+
+- **API Base URL:** https://star-wars-catalog-api.onrender.com
+- **Swagger Documentation:** https://star-wars-catalog-api.onrender.com/docs
+- **OpenAPI JSON:** https://star-wars-catalog-api.onrender.com/docs-json
+- **Health Check:** https://star-wars-catalog-api.onrender.com/health
+
+> Hosted on Render Free Tier: the first request after inactivity may take ~50 seconds to wake the container.
+
 ---
 
 ## Architecture
