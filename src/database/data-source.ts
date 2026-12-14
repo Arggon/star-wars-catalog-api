@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { UserEntity } from '../features/auth/domain/user.entity';
 import { MovieEntity } from '../features/movies/domain/movie.entity';
 import { InitialSchema1734180000000 } from './migrations/1734180000000-InitialSchema';
+import { DropUnusedMediaColumns1734190000000 } from './migrations/1734190000000-DropUnusedMediaColumns';
 
 const sslEnabled = (process.env.DATABASE_SSL ?? '').toLowerCase() === 'true';
 
@@ -18,6 +19,6 @@ export default new DataSource({
         database: process.env.POSTGRES_DB ?? 'starwars_catalog',
       }),
   entities: [UserEntity, MovieEntity],
-  migrations: [InitialSchema1734180000000],
+  migrations: [InitialSchema1734180000000, DropUnusedMediaColumns1734190000000],
   ssl: sslEnabled ? { rejectUnauthorized: false } : false,
 });

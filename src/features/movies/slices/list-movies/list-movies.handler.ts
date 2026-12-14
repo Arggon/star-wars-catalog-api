@@ -2,6 +2,7 @@ import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MovieEntity } from '../../domain/movie.entity';
+import { toMovieListItem } from '../movie-response.mapper';
 import { PaginatedMoviesResponseDto } from './list-movies.dto';
 import { ListMoviesQuery } from './list-movies.query';
 
@@ -35,7 +36,7 @@ export class ListMoviesHandler implements IQueryHandler<
     const [items, total] = await qb.getManyAndCount();
 
     return {
-      items,
+      items: items.map(toMovieListItem),
       meta: {
         total,
         page: query.page,

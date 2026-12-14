@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MovieEntity } from '../../domain/movie.entity';
 import { MovieResponseDto } from '../movie-response.dto';
+import { toMovieResponse } from '../movie-response.mapper';
 import { GetMovieQuery } from './get-movie.query';
 
 @QueryHandler(GetMovieQuery)
@@ -18,6 +19,6 @@ export class GetMovieHandler implements IQueryHandler<GetMovieQuery, MovieRespon
     if (!movie) {
       throw new NotFoundException(`Movie or series with id "${query.id}" was not found`);
     }
-    return movie;
+    return toMovieResponse(movie);
   }
 }

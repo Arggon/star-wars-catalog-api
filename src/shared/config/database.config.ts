@@ -3,6 +3,7 @@ import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { UserEntity } from '../../features/auth/domain/user.entity';
 import { MovieEntity } from '../../features/movies/domain/movie.entity';
 import { InitialSchema1734180000000 } from '../../database/migrations/1734180000000-InitialSchema';
+import { DropUnusedMediaColumns1734190000000 } from '../../database/migrations/1734190000000-DropUnusedMediaColumns';
 
 export function buildDatabaseConfig(config: ConfigService): TypeOrmModuleOptions {
   const databaseUrl = config.get<string>('DATABASE_URL');
@@ -26,7 +27,7 @@ export function buildDatabaseConfig(config: ConfigService): TypeOrmModuleOptions
     type: 'postgres',
     ...connection,
     entities: [UserEntity, MovieEntity],
-    migrations: [InitialSchema1734180000000],
+    migrations: [InitialSchema1734180000000, DropUnusedMediaColumns1734190000000],
     migrationsRun: !synchronize && nodeEnv !== 'test',
     synchronize,
     ssl: sslEnabled ? { rejectUnauthorized: false } : false,

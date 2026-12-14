@@ -98,10 +98,7 @@ export class SwapiClient {
       director: props.director ?? null,
       producer: props.producer ?? null,
       releaseDate: props.release_date ?? null,
-      creators: null,
       presentation: null,
-      firstAirDate: null,
-      lastAirDate: null,
       continuity: record.continuity ?? null,
     };
   }
@@ -119,10 +116,7 @@ export class SwapiClient {
       director: null,
       producer: null,
       releaseDate: null,
-      creators: props.creators ?? null,
       presentation: props.presentation ?? null,
-      firstAirDate: props.first_air_date ?? null,
-      lastAirDate: props.last_air_date ?? null,
       continuity: record.continuity ?? null,
     };
   }

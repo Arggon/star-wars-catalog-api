@@ -114,8 +114,6 @@ describe('SwapiClient', () => {
             properties: {
               title: 'The Mandalorian',
               presentation: 'live-action',
-              creators: ['Jon Favreau'],
-              first_air_date: '2019-11-12',
             },
             continuity: ['canon'],
           },
@@ -131,12 +129,12 @@ describe('SwapiClient', () => {
         externalId: '4',
         title: 'The Mandalorian',
         presentation: 'live-action',
-        creators: ['Jon Favreau'],
-        firstAirDate: '2019-11-12',
-        lastAirDate: null,
         continuity: ['canon'],
       }),
     ]);
+    expect('creators' in series[0]).toBe(false);
+    expect('firstAirDate' in series[0]).toBe(false);
+    expect('lastAirDate' in series[0]).toBe(false);
   });
 
   it('throws BadGatewayException when upstream returns non-2xx response', async () => {

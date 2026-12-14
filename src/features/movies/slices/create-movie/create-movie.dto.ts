@@ -57,29 +57,11 @@ export class CreateMovieDto {
   @IsOptional()
   releaseDate?: string;
 
-  @ApiPropertyOptional({ type: [String], example: ['Tony Gilroy'] })
-  @IsArray()
-  @IsString({ each: true })
-  @IsOptional()
-  creators?: string[];
-
   @ApiPropertyOptional({ example: 'live-action', maxLength: 64 })
   @IsString()
   @MaxLength(64)
   @IsOptional()
   presentation?: string;
-
-  @ApiPropertyOptional({ example: '2022-09-21', maxLength: 32 })
-  @IsString()
-  @MaxLength(32)
-  @IsOptional()
-  firstAirDate?: string;
-
-  @ApiPropertyOptional({ example: '2025-05-13', maxLength: 32 })
-  @IsString()
-  @MaxLength(32)
-  @IsOptional()
-  lastAirDate?: string;
 
   @ApiPropertyOptional({ type: [String], example: ['canon'] })
   @IsArray()

@@ -3,7 +3,6 @@ import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { AuthModule } from '../src/features/auth/auth.module';
@@ -145,10 +144,7 @@ describe('Star Wars Catalog API (e2e)', () => {
         director: 'George Lucas',
         producer: 'Gary Kurtz',
         releaseDate: '1977-05-25',
-        creators: null,
         presentation: null,
-        firstAirDate: null,
-        lastAirDate: null,
         continuity: ['canon'],
       },
     ]),
@@ -164,10 +160,7 @@ describe('Star Wars Catalog API (e2e)', () => {
         director: null,
         producer: null,
         releaseDate: null,
-        creators: ['Jon Favreau'],
         presentation: 'live-action',
-        firstAirDate: '2019-11-12',
-        lastAirDate: null,
         continuity: ['canon'],
       },
     ]),
@@ -201,19 +194,6 @@ describe('Star Wars Catalog API (e2e)', () => {
     app = moduleFixture.createNestApplication();
     configureApp(app);
     await app.init();
-
-    // Ensure admin password hash is present if seeded
-    const admin = await mockUsersRepo.findOne({ where: { email: 'admin@starwars.dev' } });
-    if (!admin) {
-      await mockUsersRepo.save(
-        mockUsersRepo.create({
-          email: 'admin@starwars.dev',
-          name: 'Grand Moff Admin',
-          passwordHash: await bcrypt.hash('AdminPassword123!', 10),
-          role: Role.ADMIN,
-        }),
-      );
-    }
   });
 
   afterAll(async () => {
@@ -246,17 +226,31 @@ describe('Star Wars Catalog API (e2e)', () => {
     expect(byName.get('limit')?.type).toBe('integer');
     expect(byName.get('limit')?.allOf).toBeUndefined();
 
+    const deadFields = ['creators', 'firstAirDate', 'lastAirDate'];
     const movieProps = docs.body.components.schemas.MovieResponseDto.properties as Record<
       string,
       { type?: string }
     >;
+    const listItemProps = docs.body.components.schemas.MovieListItemDto.properties as Record<
+      string,
+      { type?: string }
+    >;
+
     for (const [propName, schema] of Object.entries(movieProps)) {
       expect({ propName, type: schema.type }).not.toEqual({ propName, type: 'object' });
     }
+    for (const [propName, schema] of Object.entries(listItemProps)) {
+      expect({ propName, type: schema.type }).not.toEqual({ propName, type: 'object' });
+    }
+    for (const dead of deadFields) {
+      expect(movieProps[dead]).toBeUndefined();
+      expect(listItemProps[dead]).toBeUndefined();
+    }
+    expect(movieProps.openingCrawl).toBeDefined();
+    expect(listItemProps.openingCrawl).toBeUndefined();
   });
 
   it('enforces full auth, RBAC, CRUD, and SWAPI v2 sync flow', async () => {
-    // 1. Signup regular user
     const signupRes = await request(app.getHttpServer())
       .post('/auth/signup')
       .send({
@@ -269,7 +263,6 @@ describe('Star Wars Catalog API (e2e)', () => {
     const userToken = signupRes.body.accessToken as string;
     expect(signupRes.body.user.role).toBe(Role.USER);
 
-    // 2. Duplicate signup rejected
     await request(app.getHttpServer())
       .post('/auth/signup')
       .send({
@@ -279,7 +272,6 @@ describe('Star Wars Catalog API (e2e)', () => {
       })
       .expect(409);
 
-    // 3. Login seeded admin
     const adminLoginRes = await request(app.getHttpServer())
       .post('/auth/login')
       .send({
@@ -291,7 +283,6 @@ describe('Star Wars Catalog API (e2e)', () => {
     const adminToken = adminLoginRes.body.accessToken as string;
     expect(adminLoginRes.body.user.role).toBe(Role.ADMIN);
 
-    // 4. Regular user cannot sync or create
     await request(app.getHttpServer())
       .post('/movies/sync')
       .set('Authorization', `Bearer ${userToken}`)
@@ -303,7 +294,6 @@ describe('Star Wars Catalog API (e2e)', () => {
       .send({ title: 'Unauthorized Movie' })
       .expect(403);
 
-    // 5. Admin syncs SWAPI v2 films & series
     const syncRes = await request(app.getHttpServer())
       .post('/movies/sync')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -311,30 +301,60 @@ describe('Star Wars Catalog API (e2e)', () => {
 
     expect(syncRes.body.syncedTotal).toBe(2);
 
-    // 6. Public listing works without token and supports type filter
+    const expectCleanRecord = (record: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(record)) {
+        expect({ key, value }).not.toEqual({ key, value: null });
+      }
+      expect('creators' in record).toBe(false);
+      expect('firstAirDate' in record).toBe(false);
+      expect('lastAirDate' in record).toBe(false);
+    };
+
     const listRes = await request(app.getHttpServer()).get('/movies').expect(200);
     expect(listRes.body.items).toHaveLength(2);
+    for (const item of listRes.body.items as Record<string, unknown>[]) {
+      expectCleanRecord(item);
+      expect('openingCrawl' in item).toBe(false);
+    }
+
+    const movieListItem = (listRes.body.items as Record<string, unknown>[]).find(
+      (i) => i.type === MediaType.MOVIE,
+    )!;
+    expect('presentation' in movieListItem).toBe(false);
 
     const seriesListRes = await request(app.getHttpServer()).get('/movies?type=series').expect(200);
     expect(seriesListRes.body.items).toHaveLength(1);
-    expect(seriesListRes.body.items[0].title).toBe('The Mandalorian');
+    const seriesListItem = seriesListRes.body.items[0] as Record<string, unknown>;
+    expect(seriesListItem.title).toBe('The Mandalorian');
+    expect(seriesListItem.presentation).toBe('live-action');
+    expectCleanRecord(seriesListItem);
+    for (const movieOnly of ['episodeId', 'openingCrawl', 'director', 'producer', 'releaseDate']) {
+      expect(movieOnly in seriesListItem).toBe(false);
+    }
 
-    const syncedId = listRes.body.items[0].id as string;
+    const syncedMovieId = movieListItem.id as string;
+    const syncedSeriesId = seriesListItem.id as string;
 
-    // 7. Movie detail requires auth; both USER and ADMIN have access
-    await request(app.getHttpServer()).get(`/movies/${syncedId}`).expect(401);
+    await request(app.getHttpServer()).get(`/movies/${syncedMovieId}`).expect(401);
 
-    await request(app.getHttpServer())
-      .get(`/movies/${syncedId}`)
+    const movieDetailRes = await request(app.getHttpServer())
+      .get(`/movies/${syncedMovieId}`)
       .set('Authorization', `Bearer ${userToken}`)
       .expect(200);
+    expectCleanRecord(movieDetailRes.body as Record<string, unknown>);
+    expect(movieDetailRes.body.openingCrawl).toBe('It is a period of civil war.');
+    expect('presentation' in movieDetailRes.body).toBe(false);
 
-    await request(app.getHttpServer())
-      .get(`/movies/${syncedId}`)
+    const seriesDetailRes = await request(app.getHttpServer())
+      .get(`/movies/${syncedSeriesId}`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
+    expectCleanRecord(seriesDetailRes.body as Record<string, unknown>);
+    expect(seriesDetailRes.body.presentation).toBe('live-action');
+    for (const movieOnly of ['episodeId', 'openingCrawl', 'director', 'producer', 'releaseDate']) {
+      expect(movieOnly in seriesDetailRes.body).toBe(false);
+    }
 
-    // 8. Admin creates, updates, and deletes a movie; USER is forbidden
     const createRes = await request(app.getHttpServer())
       .post('/movies')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -344,6 +364,8 @@ describe('Star Wars Catalog API (e2e)', () => {
         director: 'Dave Filoni',
       })
       .expect(201);
+    expectCleanRecord(createRes.body as Record<string, unknown>);
+    expect('presentation' in createRes.body).toBe(false);
 
     const createdId = createRes.body.id as string;
 
@@ -359,6 +381,7 @@ describe('Star Wars Catalog API (e2e)', () => {
       .send({ title: 'Star Wars: Heir to the Empire' })
       .expect(200);
     expect(updateRes.body.title).toBe('Star Wars: Heir to the Empire');
+    expectCleanRecord(updateRes.body as Record<string, unknown>);
 
     await request(app.getHttpServer())
       .delete(`/movies/${createdId}`)

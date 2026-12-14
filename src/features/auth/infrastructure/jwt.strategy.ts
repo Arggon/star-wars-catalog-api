@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { AuthenticatedUser } from '../../../shared/security/current-user.decorator';
+import { AuthenticatedUser } from '../../../shared/security/authenticated-user.interface';
 import { Role } from '../../../shared/security/roles.enum';
 
 export interface JwtPayload {

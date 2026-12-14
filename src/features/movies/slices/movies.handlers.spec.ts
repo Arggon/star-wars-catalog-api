@@ -29,10 +29,7 @@ describe('Movies CQRS Handlers', () => {
     director: 'George Lucas',
     producer: 'Gary Kurtz',
     releaseDate: '1977-05-25',
-    creators: null,
     presentation: null,
-    firstAirDate: null,
-    lastAirDate: null,
     continuity: ['canon'],
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -73,20 +70,53 @@ describe('Movies CQRS Handlers', () => {
       expect(queryBuilder.skip).toHaveBeenCalledWith(10);
       expect(queryBuilder.take).toHaveBeenCalledWith(10);
       expect(result).toEqual({
-        items: [sampleEntity],
+        items: [
+          {
+            id: sampleEntity.id,
+            type: MediaType.MOVIE,
+            externalId: '1',
+            swapiUrl: 'https://www.swapi.tech/api/v2/films/1',
+            title: 'A New Hope',
+            description: 'Luke joins the Rebellion.',
+            episodeId: 4,
+            director: 'George Lucas',
+            producer: 'Gary Kurtz',
+            releaseDate: '1977-05-25',
+            continuity: ['canon'],
+            createdAt: sampleEntity.createdAt,
+            updatedAt: sampleEntity.updatedAt,
+          },
+        ],
         meta: { total: 25, page: 2, limit: 10, totalPages: 3 },
       });
+      expect('openingCrawl' in result.items[0]).toBe(false);
+      expect('presentation' in result.items[0]).toBe(false);
     });
   });
 
   describe('GetMovieHandler', () => {
-    it('returns movie when found', async () => {
+    it('returns full mapped movie without null fields when found', async () => {
       moviesRepository.findOne.mockResolvedValue(sampleEntity);
       const handler = new GetMovieHandler(moviesRepository);
 
-      await expect(handler.execute(new GetMovieQuery(sampleEntity.id))).resolves.toEqual(
-        sampleEntity,
-      );
+      const result = await handler.execute(new GetMovieQuery(sampleEntity.id));
+      expect(result).toEqual({
+        id: sampleEntity.id,
+        type: MediaType.MOVIE,
+        externalId: '1',
+        swapiUrl: 'https://www.swapi.tech/api/v2/films/1',
+        title: 'A New Hope',
+        description: 'Luke joins the Rebellion.',
+        episodeId: 4,
+        openingCrawl: 'It is a period of civil war.',
+        director: 'George Lucas',
+        producer: 'Gary Kurtz',
+        releaseDate: '1977-05-25',
+        continuity: ['canon'],
+        createdAt: sampleEntity.createdAt,
+        updatedAt: sampleEntity.updatedAt,
+      });
+      expect('presentation' in result).toBe(false);
     });
 
     it('throws NotFoundException when movie does not exist', async () => {
@@ -119,6 +149,10 @@ describe('Movies CQRS Handlers', () => {
         }),
       );
       expect(created.title).toBe('Andor');
+      expect(created.presentation).toBe('live-action');
+      expect(Object.values(created)).not.toContain(null);
+      expect('episodeId' in created).toBe(false);
+      expect('openingCrawl' in created).toBe(false);
     });
   });
 
@@ -135,6 +169,8 @@ describe('Movies CQRS Handlers', () => {
       );
 
       expect(updated.title).toBe('Star Wars: Episode IV - A New Hope');
+      expect(Object.values(updated)).not.toContain(null);
+      expect('presentation' in updated).toBe(false);
       expect(moviesRepository.save).toHaveBeenCalledTimes(1);
     });
 

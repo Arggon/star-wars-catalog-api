@@ -23,10 +23,7 @@ describe('SyncSwapiHandler', () => {
     director: 'George Lucas',
     producer: 'Gary Kurtz',
     releaseDate: '1977-05-25',
-    creators: null,
     presentation: null,
-    firstAirDate: null,
-    lastAirDate: null,
     continuity: ['canon'],
   };
 
@@ -41,10 +38,7 @@ describe('SyncSwapiHandler', () => {
     director: null,
     producer: null,
     releaseDate: null,
-    creators: ['Jon Favreau'],
     presentation: 'live-action',
-    firstAirDate: '2019-11-12',
-    lastAirDate: null,
     continuity: ['canon'],
   };
 

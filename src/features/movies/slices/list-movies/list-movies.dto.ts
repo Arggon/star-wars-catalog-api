@@ -3,7 +3,7 @@ import { Transform } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { PaginationMetaDto } from '../../../../shared/http/paginated-response.dto';
 import { MediaType } from '../../domain/media-type.enum';
-import { MovieResponseDto } from '../movie-response.dto';
+import { MovieListItemDto } from '../movie-response.dto';
 
 export class ListMoviesQueryDto {
   @ApiPropertyOptional({ enum: MediaType, description: 'Filter by media type (movie or series)' })
@@ -34,8 +34,8 @@ export class ListMoviesQueryDto {
 }
 
 export class PaginatedMoviesResponseDto {
-  @ApiProperty({ type: [MovieResponseDto] })
-  items!: MovieResponseDto[];
+  @ApiProperty({ type: [MovieListItemDto] })
+  items!: MovieListItemDto[];
 
   @ApiProperty({ type: PaginationMetaDto })
   meta!: PaginationMetaDto;

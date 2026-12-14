@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MovieEntity } from '../../domain/movie.entity';
 import { MovieResponseDto } from '../movie-response.dto';
+import { toMovieResponse } from '../movie-response.mapper';
 import { UpdateMovieCommand } from './update-movie.command';
 
 @CommandHandler(UpdateMovieCommand)
@@ -28,12 +29,10 @@ export class UpdateMovieHandler implements ICommandHandler<UpdateMovieCommand, M
     if (dto.director !== undefined) movie.director = dto.director;
     if (dto.producer !== undefined) movie.producer = dto.producer;
     if (dto.releaseDate !== undefined) movie.releaseDate = dto.releaseDate;
-    if (dto.creators !== undefined) movie.creators = dto.creators;
     if (dto.presentation !== undefined) movie.presentation = dto.presentation;
-    if (dto.firstAirDate !== undefined) movie.firstAirDate = dto.firstAirDate;
-    if (dto.lastAirDate !== undefined) movie.lastAirDate = dto.lastAirDate;
     if (dto.continuity !== undefined) movie.continuity = dto.continuity;
 
-    return this.moviesRepository.save(movie);
+    const saved = await this.moviesRepository.save(movie);
+    return toMovieResponse(saved);
   }
 }

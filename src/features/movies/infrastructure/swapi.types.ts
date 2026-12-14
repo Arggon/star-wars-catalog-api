@@ -11,10 +11,7 @@ export interface SwapiFilmProperties {
 
 export interface SwapiSeriesProperties {
   title: string;
-  creators?: string[];
   presentation?: string;
-  first_air_date?: string;
-  last_air_date?: string;
 }
 
 export interface SwapiRecord<TProperties> {
@@ -46,9 +43,6 @@ export interface NormalizedMediaItem {
   director: string | null;
   producer: string | null;
   releaseDate: string | null;
-  creators: string[] | null;
   presentation: string | null;
-  firstAirDate: string | null;
-  lastAirDate: string | null;
   continuity: string[] | null;
 }

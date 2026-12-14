@@ -13,8 +13,3 @@ export class PaginationMetaDto {
   @ApiProperty({ example: 3 })
   totalPages!: number;
 }
-
-export interface PaginatedResult<T> {
-  items: T[];
-  meta: PaginationMetaDto;
-}

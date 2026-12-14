@@ -49,17 +49,8 @@ export class MovieEntity {
   @Column({ name: 'release_date', type: 'varchar', length: 32, nullable: true })
   releaseDate!: string | null;
 
-  @Column({ type: 'jsonb', nullable: true })
-  creators!: string[] | null;
-
   @Column({ type: 'varchar', length: 64, nullable: true })
   presentation!: string | null;
-
-  @Column({ name: 'first_air_date', type: 'varchar', length: 32, nullable: true })
-  firstAirDate!: string | null;
-
-  @Column({ name: 'last_air_date', type: 'varchar', length: 32, nullable: true })
-  lastAirDate!: string | null;
 
   @Column({ type: 'jsonb', nullable: true })
   continuity!: string[] | null;
