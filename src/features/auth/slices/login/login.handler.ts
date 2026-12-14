@@ -9,6 +9,8 @@ import { JwtPayload } from '../../infrastructure/jwt.strategy';
 import { AuthResponseDto } from '../signup/signup.dto';
 import { LoginCommand } from './login.command';
 
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('timing-protection-placeholder', 10);
+
 @CommandHandler(LoginCommand)
 export class LoginHandler implements ICommandHandler<LoginCommand, AuthResponseDto> {
   constructor(
@@ -26,6 +28,7 @@ export class LoginHandler implements ICommandHandler<LoginCommand, AuthResponseD
       .getOne();
 
     if (!user) {
+      await bcrypt.compare(command.password, DUMMY_PASSWORD_HASH);
       throw new UnauthorizedException('Invalid credentials');
     }
 

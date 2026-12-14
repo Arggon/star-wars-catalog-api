@@ -51,6 +51,33 @@ describe('AdminSeedService', () => {
     );
   });
 
+  it('does not promote an existing non-admin user', async () => {
+    usersRepository.findOne.mockResolvedValue({
+      id: '2',
+      email: 'admin@starwars.dev',
+      role: Role.USER,
+    } as UserEntity);
+    const service = new AdminSeedService(
+      usersRepository,
+      makeConfig({ ADMIN_EMAIL: 'admin@starwars.dev', ADMIN_PASSWORD: 'AdminPassword123!' }),
+    );
+
+    await service.seedAdminIfConfigured();
+
+    expect(usersRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('tolerates a concurrent seed (unique violation)', async () => {
+    usersRepository.findOne.mockResolvedValue(null);
+    usersRepository.save.mockRejectedValue({ code: '23505' });
+    const service = new AdminSeedService(
+      usersRepository,
+      makeConfig({ ADMIN_EMAIL: 'admin@starwars.dev', ADMIN_PASSWORD: 'AdminPassword123!' }),
+    );
+
+    await expect(service.seedAdminIfConfigured()).resolves.toBeUndefined();
+  });
+
   it('is idempotent when ADMIN user already exists', async () => {
     usersRepository.findOne.mockResolvedValue({
       id: '1',

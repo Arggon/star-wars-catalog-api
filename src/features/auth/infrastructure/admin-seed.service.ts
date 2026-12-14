@@ -6,6 +6,11 @@ import { Repository } from 'typeorm';
 import { Role } from '../../../shared/security/roles.enum';
 import { UserEntity } from '../domain/user.entity';
 
+function isUniqueViolation(error: unknown): boolean {
+  const candidate = error as { code?: string; driverError?: { code?: string } } | null;
+  return candidate?.code === '23505' || candidate?.driverError?.code === '23505';
+}
+
 @Injectable()
 export class AdminSeedService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AdminSeedService.name);
@@ -34,9 +39,9 @@ export class AdminSeedService implements OnApplicationBootstrap {
 
     if (existing) {
       if (existing.role !== Role.ADMIN) {
-        existing.role = Role.ADMIN;
-        await this.usersRepository.save(existing);
-        this.logger.log(`Promoted bootstrap user ${email} to ADMIN`);
+        this.logger.warn(
+          `User ${email} matches ADMIN_EMAIL but is not an ADMIN; refusing automatic promotion`,
+        );
       }
       return;
     }
@@ -49,7 +54,15 @@ export class AdminSeedService implements OnApplicationBootstrap {
       role: Role.ADMIN,
     });
 
-    await this.usersRepository.save(admin);
+    try {
+      await this.usersRepository.save(admin);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        this.logger.log(`Bootstrap ADMIN ${email} was created concurrently; skipping`);
+        return;
+      }
+      throw error;
+    }
     this.logger.log(`Seeded bootstrap ADMIN user (${email})`);
   }
 }

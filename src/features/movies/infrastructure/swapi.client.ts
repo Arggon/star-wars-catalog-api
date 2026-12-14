@@ -12,16 +12,22 @@ import {
 const MAX_PAGES = 50;
 const PAGE_LIMIT = 100;
 const REQUEST_TIMEOUT_MS = 15_000;
+const MAX_REDIRECTS = 3;
+
+const clamp = (value: unknown, max: number): string | null =>
+  typeof value === 'string' ? value.slice(0, max) : null;
 
 @Injectable()
 export class SwapiClient {
   private readonly logger = new Logger(SwapiClient.name);
   private readonly baseUrl: string;
+  private readonly baseOrigin: string;
 
   constructor(configService: ConfigService) {
     this.baseUrl = configService
       .get<string>('SWAPI_BASE_URL', 'https://www.swapi.tech/api/v2')
       .replace(/\/+$/, '');
+    this.baseOrigin = new URL(this.baseUrl).origin;
   }
 
   async fetchFilms(): Promise<NormalizedMediaItem[]> {
@@ -40,13 +46,26 @@ export class SwapiClient {
     const collected: SwapiRecord<TProperties>[] = [];
     let nextUrl: string | null = `${this.baseUrl}/${resource}?page=1&limit=${PAGE_LIMIT}`;
     let pagesVisited = 0;
+    const visited = new Set<string>();
 
     while (nextUrl && pagesVisited < MAX_PAGES) {
+      this.assertSameOrigin(nextUrl);
+      if (visited.has(nextUrl)) {
+        this.logger.warn(`SWAPI pagination cycle detected at ${nextUrl}; stopping`);
+        break;
+      }
+      visited.add(nextUrl);
       pagesVisited += 1;
       const page: SwapiListResponse<TProperties> =
         await this.fetchJson<SwapiListResponse<TProperties>>(nextUrl);
       if (Array.isArray(page.results)) {
-        collected.push(...page.results);
+        for (const record of page.results) {
+          if (this.isValidRecord<TProperties>(record)) {
+            collected.push(record);
+          } else {
+            this.logger.warn(`Skipping malformed SWAPI ${resource} record`);
+          }
+        }
       }
       nextUrl = page.next ?? null;
     }
@@ -57,29 +76,70 @@ export class SwapiClient {
     return collected;
   }
 
-  private async fetchJson<T>(url: string): Promise<T> {
+  private assertSameOrigin(url: string): URL {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new BadGatewayException('SWAPI returned an invalid URL');
+    }
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      parsed.origin !== this.baseOrigin
+    ) {
+      this.logger.warn(`Rejected untrusted SWAPI URL: ${url}`);
+      throw new BadGatewayException('SWAPI returned an untrusted URL');
+    }
+    return parsed;
+  }
+
+  private isValidRecord<TProperties>(record: unknown): record is SwapiRecord<TProperties> {
+    const candidate = record as Partial<SwapiRecord<{ title?: unknown }>> | null;
+    return (
+      typeof candidate?.uid === 'string' &&
+      candidate.uid.length > 0 &&
+      typeof candidate.properties?.title === 'string' &&
+      candidate.properties.title.length > 0
+    );
+  }
+
+  private async fetchJson<T>(initialUrl: string): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let url = initialUrl;
 
     try {
-      const response = await fetch(url, {
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
+      for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+        const response = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          redirect: 'manual',
+          signal: controller.signal,
+        });
 
-      if (!response.ok) {
-        throw new BadGatewayException(
-          `SWAPI request failed with status ${response.status} for ${url}`,
-        );
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers?.get?.('location');
+          if (!location) {
+            throw new BadGatewayException('SWAPI redirect without Location header');
+          }
+          url = this.assertSameOrigin(new URL(location, url).toString()).toString();
+          continue;
+        }
+
+        if (!response.ok) {
+          this.logger.warn(`SWAPI request failed with status ${response.status} for ${url}`);
+          throw new BadGatewayException(`SWAPI request failed with status ${response.status}`);
+        }
+
+        return (await response.json()) as T;
       }
-
-      return (await response.json()) as T;
+      throw new BadGatewayException('SWAPI redirected too many times');
     } catch (error) {
       if (error instanceof BadGatewayException) {
         throw error;
       }
       const message = error instanceof Error ? error.message : String(error);
-      throw new BadGatewayException(`Failed to fetch SWAPI resource (${url}): ${message}`);
+      this.logger.warn(`Failed to fetch SWAPI resource (${url}): ${message}`);
+      throw new BadGatewayException('Failed to fetch SWAPI resource');
     } finally {
       clearTimeout(timeout);
     }
@@ -89,17 +149,17 @@ export class SwapiClient {
     const props = record.properties;
     return {
       type: MediaType.MOVIE,
-      externalId: record.uid,
-      swapiUrl: record.url,
-      title: props.title,
-      description: record.description ?? null,
-      episodeId: props.episode_id ?? null,
-      openingCrawl: props.opening_crawl ?? null,
-      director: props.director ?? null,
-      producer: props.producer ?? null,
-      releaseDate: props.release_date ?? null,
+      externalId: record.uid.slice(0, 64),
+      swapiUrl: clamp(record.url, 500) ?? '',
+      title: props.title.slice(0, 255),
+      description: typeof record.description === 'string' ? record.description : null,
+      episodeId: Number.isInteger(props.episode_id) ? (props.episode_id as number) : null,
+      openingCrawl: typeof props.opening_crawl === 'string' ? props.opening_crawl : null,
+      director: clamp(props.director, 255),
+      producer: clamp(props.producer, 255),
+      releaseDate: clamp(props.release_date, 32),
       presentation: null,
-      continuity: record.continuity ?? null,
+      continuity: this.toContinuity(record.continuity),
     };
   }
 
@@ -107,17 +167,22 @@ export class SwapiClient {
     const props = record.properties;
     return {
       type: MediaType.SERIES,
-      externalId: record.uid,
-      swapiUrl: record.url,
-      title: props.title,
-      description: record.description ?? null,
+      externalId: record.uid.slice(0, 64),
+      swapiUrl: clamp(record.url, 500) ?? '',
+      title: props.title.slice(0, 255),
+      description: typeof record.description === 'string' ? record.description : null,
       episodeId: null,
       openingCrawl: null,
       director: null,
       producer: null,
       releaseDate: null,
-      presentation: props.presentation ?? null,
-      continuity: record.continuity ?? null,
+      presentation: clamp(props.presentation, 64),
+      continuity: this.toContinuity(record.continuity),
     };
+  }
+
+  private toContinuity(value: unknown): string[] | null {
+    if (!Array.isArray(value)) return null;
+    return value.filter((item): item is string => typeof item === 'string');
   }
 }

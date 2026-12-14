@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { DeleteResult, Repository, SelectQueryBuilder } from 'typeorm';
 import { MediaType } from '../domain/media-type.enum';
 import { MovieEntity } from '../domain/movie.entity';
@@ -64,7 +64,7 @@ describe('Movies CQRS Handlers', () => {
       expect(queryBuilder.andWhere).toHaveBeenCalledWith('movie.type = :type', {
         type: MediaType.MOVIE,
       });
-      expect(queryBuilder.andWhere).toHaveBeenCalledWith('movie.title ILIKE :search', {
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith("movie.title ILIKE :search ESCAPE '\\'", {
         search: '%Hope%',
       });
       expect(queryBuilder.skip).toHaveBeenCalledWith(10);
@@ -91,6 +91,19 @@ describe('Movies CQRS Handlers', () => {
       });
       expect('openingCrawl' in result.items[0]).toBe(false);
       expect('presentation' in result.items[0]).toBe(false);
+    });
+  });
+
+  describe('ListMoviesHandler wildcard escaping', () => {
+    it('escapes %, _ and backslash in search terms', async () => {
+      queryBuilder.getManyAndCount.mockResolvedValue([[], 0]);
+      const handler = new ListMoviesHandler(moviesRepository);
+
+      await handler.execute(new ListMoviesQuery(1, 10, undefined, '100%_a\\b'));
+
+      expect(queryBuilder.andWhere).toHaveBeenCalledWith(expect.any(String), {
+        search: '%100\\%\\_a\\\\b%',
+      });
     });
   });
 
@@ -181,6 +194,18 @@ describe('Movies CQRS Handlers', () => {
       await expect(
         handler.execute(new UpdateMovieCommand('missing-id', { title: 'Updated' })),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('UpdateMovieHandler conflicts', () => {
+    it('maps unique violations to ConflictException', async () => {
+      moviesRepository.findOne.mockResolvedValue({ ...sampleEntity });
+      moviesRepository.save.mockRejectedValue({ code: '23505' });
+      const handler = new UpdateMovieHandler(moviesRepository);
+
+      await expect(
+        handler.execute(new UpdateMovieCommand(sampleEntity.id, { type: MediaType.SERIES })),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
   });
 

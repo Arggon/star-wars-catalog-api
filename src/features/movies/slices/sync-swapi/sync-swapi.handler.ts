@@ -39,8 +39,9 @@ export class SyncSwapiHandler implements ICommandHandler<SyncSwapiCommand, SyncS
 
   private async upsertBatch(
     type: MediaType,
-    items: NormalizedMediaItem[],
+    rawItems: NormalizedMediaItem[],
   ): Promise<SyncResourceSummaryDto> {
+    const items = [...new Map(rawItems.map((item) => [item.externalId, item])).values()];
     if (items.length === 0) {
       return { fetched: 0, created: 0, updated: 0 };
     }

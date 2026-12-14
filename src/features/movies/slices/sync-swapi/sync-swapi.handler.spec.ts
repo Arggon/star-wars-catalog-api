@@ -81,6 +81,19 @@ describe('SyncSwapiHandler', () => {
     });
   });
 
+  it('deduplicates upstream items sharing an externalId', async () => {
+    moviesRepository.find.mockResolvedValue([]);
+    swapiClient.fetchFilms.mockResolvedValue([sampleFilm, { ...sampleFilm, title: 'Dup' }]);
+
+    const result = await handler.execute(new SyncSwapiCommand(SyncScope.FILMS));
+
+    expect(moviesRepository.upsert).toHaveBeenCalledWith(
+      [expect.objectContaining({ externalId: '1', title: 'Dup' })],
+      expect.anything(),
+    );
+    expect(result.movies).toEqual({ fetched: 1, created: 1, updated: 0 });
+  });
+
   it('only fetches films when scope is FILMS', async () => {
     moviesRepository.find.mockResolvedValue([]);
 

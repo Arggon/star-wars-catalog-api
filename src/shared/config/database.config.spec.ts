@@ -22,10 +22,22 @@ describe('buildDatabaseConfig', () => {
     expect(options).toMatchObject({
       type: 'postgres',
       url: 'postgresql://user:pass@ep-demo.neon.tech/neondb?sslmode=require',
-      ssl: { rejectUnauthorized: false },
+      ssl: { rejectUnauthorized: true },
       migrationsRun: true,
       synchronize: false,
     });
+  });
+
+  it('allows opting out of certificate verification explicitly', () => {
+    const options = buildDatabaseConfig(
+      makeConfig({
+        DATABASE_URL: 'postgresql://user:pass@host/db',
+        DATABASE_SSL: true,
+        DATABASE_SSL_REJECT_UNAUTHORIZED: false,
+      }),
+    );
+
+    expect(options).toMatchObject({ ssl: { rejectUnauthorized: false } });
   });
 
   it('falls back to individual POSTGRES_* vars without SSL in local dev', () => {

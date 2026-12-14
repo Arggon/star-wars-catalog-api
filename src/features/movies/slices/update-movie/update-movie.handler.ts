@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -21,8 +21,8 @@ export class UpdateMovieHandler implements ICommandHandler<UpdateMovieCommand, M
     }
 
     const dto = command.payload;
-    if (dto.type !== undefined) movie.type = dto.type;
-    if (dto.title !== undefined) movie.title = dto.title.trim();
+    if (dto.type != null) movie.type = dto.type;
+    if (dto.title != null) movie.title = dto.title.trim();
     if (dto.description !== undefined) movie.description = dto.description;
     if (dto.episodeId !== undefined) movie.episodeId = dto.episodeId;
     if (dto.openingCrawl !== undefined) movie.openingCrawl = dto.openingCrawl;
@@ -32,7 +32,17 @@ export class UpdateMovieHandler implements ICommandHandler<UpdateMovieCommand, M
     if (dto.presentation !== undefined) movie.presentation = dto.presentation;
     if (dto.continuity !== undefined) movie.continuity = dto.continuity;
 
-    const saved = await this.moviesRepository.save(movie);
-    return toMovieResponse(saved);
+    try {
+      const saved = await this.moviesRepository.save(movie);
+      return toMovieResponse(saved);
+    } catch (error) {
+      const candidate = error as { code?: string; driverError?: { code?: string } } | null;
+      if (candidate?.code === '23505' || candidate?.driverError?.code === '23505') {
+        throw new ConflictException(
+          'A movie or series with the same type and externalId already exists',
+        );
+      }
+      throw error;
+    }
   }
 }

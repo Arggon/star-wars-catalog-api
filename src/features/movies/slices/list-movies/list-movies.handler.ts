@@ -24,7 +24,8 @@ export class ListMoviesHandler implements IQueryHandler<
     }
 
     if (query.search?.trim()) {
-      qb.andWhere('movie.title ILIKE :search', { search: `%${query.search.trim()}%` });
+      const escaped = query.search.trim().replace(/[\\%_]/g, '\\$&');
+      qb.andWhere("movie.title ILIKE :search ESCAPE '\\'", { search: `%${escaped}%` });
     }
 
     qb.orderBy('movie.type', 'ASC')

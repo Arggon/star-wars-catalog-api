@@ -398,4 +398,100 @@ describe('Star Wars Catalog API (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(404);
   });
+
+  describe('security and robustness regressions', () => {
+    let adminToken: string;
+    let movieId: string;
+
+    beforeAll(async () => {
+      const login = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'admin@starwars.dev', password: 'AdminPassword123!' })
+        .expect(200);
+      adminToken = login.body.accessToken as string;
+      const created = await request(app.getHttpServer())
+        .post('/movies')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ title: 'Regression Target' })
+        .expect(201);
+      movieId = created.body.id as string;
+    });
+
+    const admin = () => ({ Authorization: `Bearer ${adminToken}` });
+
+    it('sets security headers and hides x-powered-by', async () => {
+      const res = await request(app.getHttpServer()).get('/health').expect(200);
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['referrer-policy']).toBe('no-referrer');
+      expect(res.headers['x-powered-by']).toBeUndefined();
+    });
+
+    it.each([
+      ['title null', { title: null }],
+      ['type null', { type: null }],
+      ['blank title', { title: '   ' }],
+    ])('PATCH rejects %s with 400', async (_label, body) => {
+      await request(app.getHttpServer())
+        .patch(`/movies/${movieId}`)
+        .set(admin())
+        .send(body)
+        .expect(400);
+    });
+
+    it.each([
+      ['blank title', { title: '   ' }],
+      ['type null', { title: 'X', type: null }],
+      ['episodeId overflow', { title: 'X', episodeId: 9999999999 }],
+    ])('POST /movies rejects %s with 400', async (_label, body) => {
+      await request(app.getHttpServer()).post('/movies').set(admin()).send(body).expect(400);
+    });
+
+    it('rejects blank signup name and oversized login password', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ email: 'blank@test.dev', name: '   ', password: 'Password123!' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'admin@starwars.dev', password: 'a'.repeat(73) })
+        .expect(400);
+    });
+
+    it('rejects absurd page numbers and empty page values with 400', async () => {
+      await request(app.getHttpServer()).get('/movies?page=99999999999999999').expect(400);
+      await request(app.getHttpServer()).get('/movies?page=').expect(400);
+    });
+
+    it('revokes tokens of deleted users immediately', async () => {
+      const signup = await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ email: 'ghost@test.dev', name: 'Ghost', password: 'Password123!' })
+        .expect(201);
+      const token = signup.body.accessToken as string;
+      const userId = signup.body.user.id as string;
+
+      await request(app.getHttpServer())
+        .get(`/movies/${movieId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      usersStore.delete(userId);
+      await request(app.getHttpServer())
+        .get(`/movies/${movieId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(401);
+    });
+
+    it('rejects tokens signed with a different algorithm', async () => {
+      const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+      const payload = Buffer.from(
+        JSON.stringify({ sub: randomUUID(), email: 'a@b.dev', role: 'ADMIN' }),
+      ).toString('base64url');
+      await request(app.getHttpServer())
+        .get(`/movies/${movieId}`)
+        .set('Authorization', `Bearer ${header}.${payload}.`)
+        .expect(401);
+    });
+  });
 });

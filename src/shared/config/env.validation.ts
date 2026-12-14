@@ -7,11 +7,13 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   Max,
   Min,
   MinLength,
   validateSync,
 } from 'class-validator';
+import { validateCronExpression } from 'cron';
 
 export enum NodeEnv {
   DEVELOPMENT = 'development',
@@ -27,12 +29,24 @@ const toBoolean = ({ value }: { value: unknown }): boolean => {
   return false;
 };
 
+const toBooleanWithDefault =
+  (defaultValue: boolean) =>
+  ({ value }: { value: unknown }): boolean =>
+    value === undefined || value === '' ? defaultValue : toBoolean({ value });
+
+const toOptionalInt =
+  (defaultValue: number) =>
+  ({ value }: { value: unknown }): number =>
+    value === undefined || value === '' ? defaultValue : Number(value);
+
+const PLACEHOLDER_JWT_SECRET = 'replace-with-a-strong-secret-at-least-32-chars';
+
 export class EnvironmentVariables {
   @IsEnum(NodeEnv)
   @IsOptional()
   NODE_ENV: NodeEnv = NodeEnv.DEVELOPMENT;
 
-  @Transform(({ value }) => Number(value))
+  @Transform(toOptionalInt(3000))
   @IsInt()
   @Min(1)
   @Max(65535)
@@ -48,6 +62,11 @@ export class EnvironmentVariables {
   @IsOptional()
   DATABASE_SSL = false;
 
+  @Transform(toBooleanWithDefault(true))
+  @IsBoolean()
+  @IsOptional()
+  DATABASE_SSL_REJECT_UNAUTHORIZED = true;
+
   @Transform(toBoolean)
   @IsBoolean()
   @IsOptional()
@@ -55,9 +74,20 @@ export class EnvironmentVariables {
 
   @IsString()
   @IsOptional()
+  CORS_ORIGINS?: string;
+
+  @Transform(({ value }) =>
+    value === undefined || value === '' ? undefined : toBoolean({ value }),
+  )
+  @IsBoolean()
+  @IsOptional()
+  AUTH_RATE_LIMIT_ENABLED?: boolean;
+
+  @IsString()
+  @IsOptional()
   POSTGRES_HOST = 'localhost';
 
-  @Transform(({ value }) => Number(value))
+  @Transform(toOptionalInt(5432))
   @IsInt()
   @Min(1)
   @Max(65535)
@@ -80,7 +110,9 @@ export class EnvironmentVariables {
   @MinLength(16)
   JWT_SECRET!: string;
 
-  @IsString()
+  @Matches(/^[1-9]\d*(ms|s|m|h|d|w|y)?$/i, {
+    message: 'JWT_EXPIRES_IN must be a positive duration such as 3600, 15m, 1h or 7d',
+  })
   @IsOptional()
   JWT_EXPIRES_IN = '1h';
 
@@ -117,11 +149,27 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
   });
 
   const errors = validateSync(validated, { skipMissingProperties: false });
+  const extraErrors: string[] = [];
 
-  if (errors.length > 0) {
-    const details = errors
-      .map((err) => `${err.property}: ${Object.values(err.constraints ?? {}).join(', ')}`)
-      .join('; ');
+  const cron = validated.SWAPI_SYNC_CRON;
+  if (typeof cron === 'string' && !validateCronExpression(cron).valid) {
+    extraErrors.push(`SWAPI_SYNC_CRON: "${cron}" is not a valid cron expression`);
+  }
+
+  if (validated.NODE_ENV === NodeEnv.PRODUCTION) {
+    if (validated.JWT_SECRET === PLACEHOLDER_JWT_SECRET) {
+      extraErrors.push('JWT_SECRET: placeholder value is not allowed in production');
+    }
+    if (validated.DATABASE_SYNCHRONIZE) {
+      extraErrors.push('DATABASE_SYNCHRONIZE: must be false in production');
+    }
+  }
+
+  if (errors.length > 0 || extraErrors.length > 0) {
+    const details = [
+      ...errors.map((err) => `${err.property}: ${Object.values(err.constraints ?? {}).join(', ')}`),
+      ...extraErrors,
+    ].join('; ');
     throw new Error(`Invalid environment configuration: ${details}`);
   }
 

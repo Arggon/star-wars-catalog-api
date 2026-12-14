@@ -1,11 +1,14 @@
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
+import { resolveDatabaseSsl } from '../shared/config/database.config';
 import { UserEntity } from '../features/auth/domain/user.entity';
 import { MovieEntity } from '../features/movies/domain/movie.entity';
 import { InitialSchema1734180000000 } from './migrations/1734180000000-InitialSchema';
 import { DropUnusedMediaColumns1734190000000 } from './migrations/1734190000000-DropUnusedMediaColumns';
 
-const sslEnabled = (process.env.DATABASE_SSL ?? '').toLowerCase() === 'true';
+const sslFlag = (process.env.DATABASE_SSL ?? '').toLowerCase() === 'true';
+const rejectUnauthorized =
+  (process.env.DATABASE_SSL_REJECT_UNAUTHORIZED ?? 'true').toLowerCase() !== 'false';
 
 export default new DataSource({
   type: 'postgres',
@@ -20,5 +23,5 @@ export default new DataSource({
       }),
   entities: [UserEntity, MovieEntity],
   migrations: [InitialSchema1734180000000, DropUnusedMediaColumns1734190000000],
-  ssl: sslEnabled ? { rejectUnauthorized: false } : false,
+  ssl: resolveDatabaseSsl(process.env.DATABASE_URL, sslFlag, rejectUnauthorized),
 });

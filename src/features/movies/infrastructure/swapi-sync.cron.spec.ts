@@ -69,4 +69,30 @@ describe('SwapiSyncCron', () => {
     await cron.runSync('scheduled');
     expect(mediator.send).toHaveBeenCalledWith(new SyncSwapiCommand(SyncScope.ALL));
   });
+
+  it('skips overlapping runs', async () => {
+    let release!: () => void;
+    mediator.send.mockReturnValue(
+      new Promise((resolve) => {
+        release = () =>
+          resolve({
+            scope: SyncScope.ALL,
+            syncedTotal: 0,
+            movies: { fetched: 0, created: 0, updated: 0 },
+            series: { fetched: 0, created: 0, updated: 0 },
+            syncedAt: '',
+          });
+      }) as never,
+    );
+    const cron = new SwapiSyncCron(mediator, makeConfig({}), schedulerRegistry);
+
+    const first = cron.runSync('scheduled');
+    await cron.runSync('startup');
+    expect(mediator.send).toHaveBeenCalledTimes(1);
+
+    release();
+    await first;
+    await cron.runSync('scheduled');
+    expect(mediator.send).toHaveBeenCalledTimes(2);
+  });
 });

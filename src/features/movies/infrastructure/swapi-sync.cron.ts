@@ -12,6 +12,7 @@ const SWAPI_SYNC_JOB_NAME = 'swapi-v2-catalog-sync';
 @Injectable()
 export class SwapiSyncCron implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(SwapiSyncCron.name);
+  private isRunning = false;
 
   constructor(
     private readonly mediator: Mediator,
@@ -49,6 +50,11 @@ export class SwapiSyncCron implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async runSync(trigger: 'scheduled' | 'startup'): Promise<void> {
+    if (this.isRunning) {
+      this.logger.warn(`Skipping ${trigger} SWAPI v2 sync: previous run still in progress`);
+      return;
+    }
+    this.isRunning = true;
     try {
       this.logger.log(`Starting ${trigger} SWAPI v2 sync...`);
       const result = await this.mediator.send(new SyncSwapiCommand(SyncScope.ALL));
@@ -58,6 +64,8 @@ export class SwapiSyncCron implements OnApplicationBootstrap, OnModuleDestroy {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Failed ${trigger} SWAPI v2 sync: ${message}`);
+    } finally {
+      this.isRunning = false;
     }
   }
 }

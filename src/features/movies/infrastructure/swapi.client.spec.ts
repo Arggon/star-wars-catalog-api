@@ -145,4 +145,74 @@ describe('SwapiClient', () => {
 
     await expect(client.fetchFilms()).rejects.toBeInstanceOf(BadGatewayException);
   });
+
+  const page = (over: Record<string, unknown>) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      message: 'ok',
+      count: 1,
+      page: 1,
+      limit: 100,
+      next: null,
+      previous: null,
+      results: [],
+      ...over,
+    }),
+  });
+
+  it('rejects cross-origin pagination links (SSRF)', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(page({ next: 'http://169.254.169.254/latest/meta-data' }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(client.fetchFilms()).rejects.toBeInstanceOf(BadGatewayException);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops on pagination cycles', async () => {
+    const url = 'https://www.swapi.tech/api/v2/films?page=1&limit=100';
+    const fetchMock = jest.fn().mockResolvedValue(page({ next: url }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await client.fetchFilms();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects cross-origin redirects', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 302,
+      headers: new Headers({ location: 'http://127.0.0.1:8080/admin' }),
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(client.fetchFilms()).rejects.toBeInstanceOf(BadGatewayException);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips malformed records and clamps oversized fields', async () => {
+    global.fetch = jest.fn().mockResolvedValue(
+      page({
+        results: [
+          { uid: '', url: 'u', properties: { title: 'no uid' } },
+          { uid: '2', url: 'u', properties: {} },
+          null,
+          {
+            uid: '3',
+            url: 'https://www.swapi.tech/api/v2/films/3',
+            properties: { title: 'T'.repeat(400), director: 5 },
+            continuity: ['canon', 7],
+          },
+        ],
+      }),
+    ) as unknown as typeof fetch;
+
+    const films = await client.fetchFilms();
+    expect(films).toHaveLength(1);
+    expect(films[0].title).toHaveLength(255);
+    expect(films[0].director).toBeNull();
+    expect(films[0].continuity).toEqual(['canon']);
+  });
 });
