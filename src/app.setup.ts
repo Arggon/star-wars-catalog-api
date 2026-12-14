@@ -1,6 +1,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { PostgresExceptionFilter } from './shared/http/postgres-exception.filter';
 
 export function configureApp(app: INestApplication): void {
   const config = app.get(ConfigService, { strict: false });
@@ -34,6 +35,7 @@ export function configureApp(app: INestApplication): void {
   );
 
   app.enableCors(corsOrigins.length > 0 ? { origin: corsOrigins } : undefined);
+  app.useGlobalFilters(new PostgresExceptionFilter());
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { MigrationRunnerService } from './database/migration-runner.service';
 import { AuthModule } from './features/auth/auth.module';
 import { MoviesModule } from './features/movies/movies.module';
 import { buildDatabaseConfig } from './shared/config/database.config';
@@ -13,6 +14,7 @@ import { HealthController } from './shared/http/health.controller';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      ignoreEnvFile: process.env.NODE_ENV === 'test',
       validate: validateEnv,
     }),
     TypeOrmModule.forRootAsync({
@@ -26,5 +28,6 @@ import { HealthController } from './shared/http/health.controller';
     MoviesModule,
   ],
   controllers: [HealthController],
+  providers: [MigrationRunnerService],
 })
 export class AppModule {}

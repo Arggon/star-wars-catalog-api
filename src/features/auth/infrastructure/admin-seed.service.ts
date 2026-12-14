@@ -3,13 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
+import { isPostgresUniqueViolation } from '../../../shared/database/postgres-error.util';
 import { Role } from '../../../shared/security/roles.enum';
 import { UserEntity } from '../domain/user.entity';
-
-function isUniqueViolation(error: unknown): boolean {
-  const candidate = error as { code?: string; driverError?: { code?: string } } | null;
-  return candidate?.code === '23505' || candidate?.driverError?.code === '23505';
-}
 
 @Injectable()
 export class AdminSeedService implements OnApplicationBootstrap {
@@ -57,7 +53,7 @@ export class AdminSeedService implements OnApplicationBootstrap {
     try {
       await this.usersRepository.save(admin);
     } catch (error) {
-      if (isUniqueViolation(error)) {
+      if (isPostgresUniqueViolation(error)) {
         this.logger.log(`Bootstrap ADMIN ${email} was created concurrently; skipping`);
         return;
       }

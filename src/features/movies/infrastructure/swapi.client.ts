@@ -157,7 +157,7 @@ export class SwapiClient {
       openingCrawl: typeof props.opening_crawl === 'string' ? props.opening_crawl : null,
       director: clamp(props.director, 255),
       producer: clamp(props.producer, 255),
-      releaseDate: clamp(props.release_date, 32),
+      releaseDate: this.toIsoDate(props.release_date),
       presentation: null,
       continuity: this.toContinuity(record.continuity),
     };
@@ -179,6 +179,14 @@ export class SwapiClient {
       presentation: clamp(props.presentation, 64),
       continuity: this.toContinuity(record.continuity),
     };
+  }
+
+  private toIsoDate(value: unknown): string | null {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return null;
+    }
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value) ? value : null;
   }
 
   private toContinuity(value: unknown): string[] | null {

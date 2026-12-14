@@ -16,19 +16,23 @@ export class CreateMovieHandler implements ICommandHandler<CreateMovieCommand, M
 
   async execute(command: CreateMovieCommand): Promise<MovieResponseDto> {
     const dto = command.payload;
+    const type = dto.type ?? MediaType.MOVIE;
+    const isMovie = type === MediaType.MOVIE;
+
     const movie = this.moviesRepository.create({
-      type: dto.type ?? MediaType.MOVIE,
+      type,
       externalId: null,
       swapiUrl: null,
       title: dto.title.trim(),
       description: dto.description ?? null,
-      episodeId: dto.episodeId ?? null,
-      openingCrawl: dto.openingCrawl ?? null,
-      director: dto.director ?? null,
-      producer: dto.producer ?? null,
-      releaseDate: dto.releaseDate ?? null,
-      presentation: dto.presentation ?? null,
+      episodeId: isMovie ? (dto.episodeId ?? null) : null,
+      openingCrawl: isMovie ? (dto.openingCrawl ?? null) : null,
+      director: isMovie ? (dto.director ?? null) : null,
+      producer: isMovie ? (dto.producer ?? null) : null,
+      releaseDate: isMovie ? (dto.releaseDate ?? null) : null,
+      presentation: isMovie ? null : (dto.presentation ?? null),
       continuity: dto.continuity ?? null,
+      locallyModified: false,
     });
 
     const saved = await this.moviesRepository.save(movie);

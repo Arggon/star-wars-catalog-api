@@ -30,7 +30,11 @@ export class SyncSwapiHandler implements ICommandHandler<SyncSwapiCommand, SyncS
 
     return {
       scope: command.scope,
-      syncedTotal: moviesSummary.fetched + seriesSummary.fetched,
+      syncedTotal:
+        moviesSummary.created +
+        moviesSummary.updated +
+        seriesSummary.created +
+        seriesSummary.updated,
       movies: moviesSummary,
       series: seriesSummary,
       syncedAt: new Date().toISOString(),
@@ -43,28 +47,48 @@ export class SyncSwapiHandler implements ICommandHandler<SyncSwapiCommand, SyncS
   ): Promise<SyncResourceSummaryDto> {
     const items = [...new Map(rawItems.map((item) => [item.externalId, item])).values()];
     if (items.length === 0) {
-      return { fetched: 0, created: 0, updated: 0 };
+      return { fetched: 0, created: 0, updated: 0, skipped: 0 };
     }
 
     const externalIds = items.map((item) => item.externalId);
     const existing = await this.moviesRepository.find({
       where: { type, externalId: In(externalIds) },
-      select: ['id', 'externalId'],
+      withDeleted: true,
+      select: ['id', 'externalId', 'locallyModified', 'deletedAt'],
     });
-    const existingIds = new Set(existing.map((row) => row.externalId));
+    const existingById = new Map(existing.map((row) => [row.externalId, row]));
 
-    await this.moviesRepository.upsert(items, {
-      conflictPaths: ['type', 'externalId'],
-      skipUpdateIfNoValuesChanged: true,
-    });
+    const toUpsert: NormalizedMediaItem[] = [];
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
 
-    const updated = items.filter((item) => existingIds.has(item.externalId)).length;
-    const created = items.length - updated;
+    for (const item of items) {
+      const current = existingById.get(item.externalId);
+      if (current && (current.locallyModified || current.deletedAt != null)) {
+        skipped += 1;
+        continue;
+      }
+      toUpsert.push(item);
+      if (current) {
+        updated += 1;
+      } else {
+        created += 1;
+      }
+    }
+
+    if (toUpsert.length > 0) {
+      await this.moviesRepository.upsert(toUpsert, {
+        conflictPaths: ['type', 'externalId'],
+        skipUpdateIfNoValuesChanged: true,
+      });
+    }
 
     return {
       fetched: items.length,
       created,
       updated,
+      skipped,
     };
   }
 }

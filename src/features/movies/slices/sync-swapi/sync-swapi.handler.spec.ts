@@ -76,8 +76,32 @@ describe('SyncSwapiHandler', () => {
     expect(result).toMatchObject({
       scope: SyncScope.ALL,
       syncedTotal: 2,
-      movies: { fetched: 1, created: 1, updated: 0 },
-      series: { fetched: 1, created: 0, updated: 1 },
+      movies: { fetched: 1, created: 1, updated: 0, skipped: 0 },
+      series: { fetched: 1, created: 0, updated: 1, skipped: 0 },
+    });
+  });
+
+  it('skips locally modified and soft-deleted items during sync', async () => {
+    moviesRepository.find
+      .mockResolvedValueOnce([
+        { id: 'u1', externalId: '1', locallyModified: true, deletedAt: null } as MovieEntity,
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'u2',
+          externalId: '4',
+          locallyModified: false,
+          deletedAt: new Date(),
+        } as MovieEntity,
+      ]);
+
+    const result = await handler.execute(new SyncSwapiCommand(SyncScope.ALL));
+
+    expect(moviesRepository.upsert).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      syncedTotal: 0,
+      movies: { fetched: 1, created: 0, updated: 0, skipped: 1 },
+      series: { fetched: 1, created: 0, updated: 0, skipped: 1 },
     });
   });
 
@@ -91,7 +115,7 @@ describe('SyncSwapiHandler', () => {
       [expect.objectContaining({ externalId: '1', title: 'Dup' })],
       expect.anything(),
     );
-    expect(result.movies).toEqual({ fetched: 1, created: 1, updated: 0 });
+    expect(result.movies).toEqual({ fetched: 1, created: 1, updated: 0, skipped: 0 });
   });
 
   it('only fetches films when scope is FILMS', async () => {
@@ -101,8 +125,8 @@ describe('SyncSwapiHandler', () => {
 
     expect(swapiClient.fetchFilms).toHaveBeenCalledTimes(1);
     expect(swapiClient.fetchSeries).not.toHaveBeenCalled();
-    expect(result.series).toEqual({ fetched: 0, created: 0, updated: 0 });
-    expect(result.movies).toEqual({ fetched: 1, created: 1, updated: 0 });
+    expect(result.series).toEqual({ fetched: 0, created: 0, updated: 0, skipped: 0 });
+    expect(result.movies).toEqual({ fetched: 1, created: 1, updated: 0, skipped: 0 });
   });
 
   it('only fetches series when scope is SERIES', async () => {
@@ -112,7 +136,7 @@ describe('SyncSwapiHandler', () => {
 
     expect(swapiClient.fetchFilms).not.toHaveBeenCalled();
     expect(swapiClient.fetchSeries).toHaveBeenCalledTimes(1);
-    expect(result.movies).toEqual({ fetched: 0, created: 0, updated: 0 });
-    expect(result.series).toEqual({ fetched: 1, created: 1, updated: 0 });
+    expect(result.movies).toEqual({ fetched: 0, created: 0, updated: 0, skipped: 0 });
+    expect(result.series).toEqual({ fetched: 1, created: 1, updated: 0, skipped: 0 });
   });
 });

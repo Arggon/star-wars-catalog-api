@@ -23,7 +23,7 @@ describe('buildDatabaseConfig', () => {
       type: 'postgres',
       url: 'postgresql://user:pass@ep-demo.neon.tech/neondb?sslmode=require',
       ssl: { rejectUnauthorized: true },
-      migrationsRun: true,
+      migrationsRun: false,
       synchronize: false,
     });
   });
@@ -59,7 +59,7 @@ describe('buildDatabaseConfig', () => {
       host: 'localhost',
       port: 5432,
       ssl: false,
-      migrationsRun: true,
+      migrationsRun: false,
     });
   });
 });

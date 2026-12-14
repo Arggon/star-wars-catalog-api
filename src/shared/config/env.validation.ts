@@ -72,6 +72,13 @@ export class EnvironmentVariables {
   @IsOptional()
   DATABASE_SYNCHRONIZE = false;
 
+  @Transform(({ value }) =>
+    value === undefined || value === '' ? undefined : toBoolean({ value }),
+  )
+  @IsBoolean()
+  @IsOptional()
+  DATABASE_RUN_MIGRATIONS?: boolean;
+
   @IsString()
   @IsOptional()
   CORS_ORIGINS?: string;

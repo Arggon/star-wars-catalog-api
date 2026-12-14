@@ -22,8 +22,8 @@ describe('SwapiSyncCron', () => {
       send: jest.fn().mockResolvedValue({
         scope: SyncScope.ALL,
         syncedTotal: 28,
-        movies: { fetched: 11, created: 11, updated: 0 },
-        series: { fetched: 17, created: 17, updated: 0 },
+        movies: { fetched: 11, created: 11, updated: 0, skipped: 0 },
+        series: { fetched: 17, created: 17, updated: 0, skipped: 0 },
         syncedAt: new Date().toISOString(),
       }),
       query: jest.fn(),
@@ -78,8 +78,8 @@ describe('SwapiSyncCron', () => {
           resolve({
             scope: SyncScope.ALL,
             syncedTotal: 0,
-            movies: { fetched: 0, created: 0, updated: 0 },
-            series: { fetched: 0, created: 0, updated: 0 },
+            movies: { fetched: 0, created: 0, updated: 0, skipped: 0 },
+            series: { fetched: 0, created: 0, updated: 0, skipped: 0 },
             syncedAt: '',
           });
       }) as never,

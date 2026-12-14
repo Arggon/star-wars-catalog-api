@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: starwars
+          POSTGRES_PASSWORD: starwars
+          POSTGRES_DB: starwars_catalog_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U starwars -d starwars_catalog_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run test:e2e:pg
+        env:
+          TEST_DATABASE_URL: postgresql://starwars:starwars@127.0.0.1:5432/starwars_catalog_test
+      - run: npm run build
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: docker build -t star-wars-catalog-api:ci .
+
+      - name: Verify non-root container user
+        run: test "$(docker run --rm --entrypoint id star-wars-catalog-api:ci -u)" = "1000"

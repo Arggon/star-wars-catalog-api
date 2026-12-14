@@ -36,16 +36,7 @@ export class SignupHandler implements ICommandHandler<SignupCommand, AuthRespons
       role: Role.USER,
     });
 
-    let saved: UserEntity;
-    try {
-      saved = await this.usersRepository.save(user);
-    } catch (error) {
-      const candidate = error as { code?: string; driverError?: { code?: string } } | null;
-      if (candidate?.code === '23505' || candidate?.driverError?.code === '23505') {
-        throw new ConflictException('Email is already registered');
-      }
-      throw error;
-    }
+    const saved = await this.usersRepository.save(user);
     const payload: JwtPayload = {
       sub: saved.id,
       email: saved.email,

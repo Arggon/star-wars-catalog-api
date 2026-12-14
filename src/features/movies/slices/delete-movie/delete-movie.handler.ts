@@ -13,7 +13,7 @@ export class DeleteMovieHandler implements ICommandHandler<DeleteMovieCommand, v
   ) {}
 
   async execute(command: DeleteMovieCommand): Promise<void> {
-    const result = await this.moviesRepository.delete({ id: command.id });
+    const result = await this.moviesRepository.softDelete({ id: command.id });
     if (!result.affected) {
       throw new NotFoundException(`Movie or series with id "${command.id}" was not found`);
     }

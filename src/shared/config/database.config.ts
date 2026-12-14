@@ -4,6 +4,7 @@ import { UserEntity } from '../../features/auth/domain/user.entity';
 import { MovieEntity } from '../../features/movies/domain/movie.entity';
 import { InitialSchema1734180000000 } from '../../database/migrations/1734180000000-InitialSchema';
 import { DropUnusedMediaColumns1734190000000 } from '../../database/migrations/1734190000000-DropUnusedMediaColumns';
+import { HardenMoviesOwnershipAndReleaseDate1734200000000 } from '../../database/migrations/1734200000000-HardenMoviesOwnershipAndReleaseDate';
 
 export function resolveDatabaseSsl(
   databaseUrl: string | undefined,
@@ -34,8 +35,12 @@ export function buildDatabaseConfig(config: ConfigService): TypeOrmModuleOptions
     type: 'postgres',
     ...connection,
     entities: [UserEntity, MovieEntity],
-    migrations: [InitialSchema1734180000000, DropUnusedMediaColumns1734190000000],
-    migrationsRun: !synchronize && nodeEnv !== 'test',
+    migrations: [
+      InitialSchema1734180000000,
+      DropUnusedMediaColumns1734190000000,
+      HardenMoviesOwnershipAndReleaseDate1734200000000,
+    ],
+    migrationsRun: false,
     synchronize,
     ssl: resolveDatabaseSsl(
       databaseUrl,

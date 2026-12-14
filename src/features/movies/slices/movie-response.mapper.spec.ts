@@ -6,6 +6,8 @@ describe('movie-response.mapper', () => {
   const baseTimestamps = {
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    locallyModified: false,
+    deletedAt: null,
   };
 
   it('maps a movie response with openingCrawl and omits nulls and series-only fields', () => {
@@ -38,7 +40,8 @@ describe('movie-response.mapper', () => {
       director: 'George Lucas',
       releaseDate: '1977-05-25',
       continuity: ['canon'],
-      ...baseTimestamps,
+      createdAt: baseTimestamps.createdAt,
+      updatedAt: baseTimestamps.updatedAt,
     });
     expect('description' in detail).toBe(false);
     expect('producer' in detail).toBe(false);
@@ -77,7 +80,8 @@ describe('movie-response.mapper', () => {
       title: 'The Mandalorian',
       description: 'Din Djarin and Grogu.',
       presentation: 'live-action',
-      ...baseTimestamps,
+      createdAt: baseTimestamps.createdAt,
+      updatedAt: baseTimestamps.updatedAt,
     });
     for (const forbidden of ['episodeId', 'openingCrawl', 'director', 'producer', 'releaseDate']) {
       expect(forbidden in detail).toBe(false);

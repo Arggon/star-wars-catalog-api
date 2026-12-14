@@ -7,8 +7,9 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Mediator } from '../../../../shared/cqrs/mediator.service';
-import { RateLimit, RateLimitGuard } from '../../../../shared/security/rate-limit.guard';
+import { ClientIpThrottlerGuard } from '../../../../shared/security/client-ip-throttler.guard';
 import { AuthResponseDto } from '../signup/signup.dto';
 import { LoginCommand } from './login.command';
 import { LoginDto } from './login.dto';
@@ -19,8 +20,8 @@ export class LoginController {
   constructor(private readonly mediator: Mediator) {}
 
   @Post('login')
-  @UseGuards(RateLimitGuard)
-  @RateLimit({ limit: 10, windowMs: 60_000 })
+  @UseGuards(ClientIpThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate user with email and password to obtain a JWT token' })
   @ApiOkResponse({ type: AuthResponseDto, description: 'Successfully authenticated' })

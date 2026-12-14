@@ -2,9 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import type { StringValue } from 'ms';
-import { RateLimitGuard } from '../../shared/security/rate-limit.guard';
+import { ClientIpThrottlerGuard } from '../../shared/security/client-ip-throttler.guard';
 import { UserEntity } from './domain/user.entity';
 import { AdminSeedService } from './infrastructure/admin-seed.service';
 import { JwtStrategy } from './infrastructure/jwt.strategy';
@@ -17,6 +18,7 @@ import { SignupHandler } from './slices/signup/signup.handler';
   imports: [
     TypeOrmModule.forFeature([UserEntity]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -30,7 +32,7 @@ import { SignupHandler } from './slices/signup/signup.handler';
     }),
   ],
   controllers: [SignupController, LoginController],
-  providers: [JwtStrategy, AdminSeedService, SignupHandler, LoginHandler, RateLimitGuard],
+  providers: [JwtStrategy, AdminSeedService, SignupHandler, LoginHandler, ClientIpThrottlerGuard],
   exports: [JwtModule, PassportModule],
 })
 export class AuthModule {}

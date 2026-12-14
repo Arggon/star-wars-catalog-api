@@ -27,6 +27,9 @@ export class SyncResourceSummaryDto {
 
   @ApiProperty({ example: 0 })
   updated!: number;
+
+  @ApiProperty({ example: 0 })
+  skipped!: number;
 }
 
 export class SyncSwapiResponseDto {

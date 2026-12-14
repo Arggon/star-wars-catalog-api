@@ -1,6 +1,7 @@
 import {
   Column,
   CreateDateColumn,
+  DeleteDateColumn,
   Entity,
   PrimaryGeneratedColumn,
   Unique,
@@ -46,7 +47,7 @@ export class MovieEntity {
   @Column({ type: 'varchar', length: 255, nullable: true })
   producer!: string | null;
 
-  @Column({ name: 'release_date', type: 'varchar', length: 32, nullable: true })
+  @Column({ name: 'release_date', type: 'date', nullable: true })
   releaseDate!: string | null;
 
   @Column({ type: 'varchar', length: 64, nullable: true })
@@ -54,6 +55,12 @@ export class MovieEntity {
 
   @Column({ type: 'jsonb', nullable: true })
   continuity!: string[] | null;
+
+  @Column({ name: 'locally_modified', type: 'boolean', default: false })
+  locallyModified!: boolean;
+
+  @DeleteDateColumn({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+  deletedAt!: Date | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

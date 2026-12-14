@@ -1,5 +1,5 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
-import { DeleteResult, Repository, SelectQueryBuilder } from 'typeorm';
+import { NotFoundException } from '@nestjs/common';
+import { Repository, SelectQueryBuilder, UpdateResult } from 'typeorm';
 import { MediaType } from '../domain/media-type.enum';
 import { MovieEntity } from '../domain/movie.entity';
 import { CreateMovieCommand } from './create-movie/create-movie.command';
@@ -33,6 +33,8 @@ describe('Movies CQRS Handlers', () => {
     continuity: ['canon'],
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    locallyModified: false,
+    deletedAt: null,
   };
 
   beforeEach(() => {
@@ -50,7 +52,7 @@ describe('Movies CQRS Handlers', () => {
       findOne: jest.fn(),
       create: jest.fn((entity) => entity as MovieEntity),
       save: jest.fn(async (entity) => entity as MovieEntity),
-      delete: jest.fn(),
+      softDelete: jest.fn(),
     } as unknown as jest.Mocked<Repository<MovieEntity>>;
   });
 
@@ -184,7 +186,37 @@ describe('Movies CQRS Handlers', () => {
       expect(updated.title).toBe('Star Wars: Episode IV - A New Hope');
       expect(Object.values(updated)).not.toContain(null);
       expect('presentation' in updated).toBe(false);
-      expect(moviesRepository.save).toHaveBeenCalledTimes(1);
+      expect(moviesRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ locallyModified: true }),
+      );
+    });
+
+    it('clears movie-only fields and marks locallyModified when switching to series', async () => {
+      moviesRepository.findOne.mockResolvedValue({ ...sampleEntity });
+      const handler = new UpdateMovieHandler(moviesRepository);
+
+      const updated = await handler.execute(
+        new UpdateMovieCommand(sampleEntity.id, {
+          type: MediaType.SERIES,
+          presentation: 'animated',
+        }),
+      );
+
+      expect(moviesRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MediaType.SERIES,
+          locallyModified: true,
+          episodeId: null,
+          openingCrawl: null,
+          director: null,
+          producer: null,
+          releaseDate: null,
+          presentation: 'animated',
+        }),
+      );
+      expect(updated.type).toBe(MediaType.SERIES);
+      expect(updated.presentation).toBe('animated');
+      expect('director' in updated).toBe(false);
     });
 
     it('throws NotFoundException when updating a missing movie', async () => {
@@ -197,31 +229,19 @@ describe('Movies CQRS Handlers', () => {
     });
   });
 
-  describe('UpdateMovieHandler conflicts', () => {
-    it('maps unique violations to ConflictException', async () => {
-      moviesRepository.findOne.mockResolvedValue({ ...sampleEntity });
-      moviesRepository.save.mockRejectedValue({ code: '23505' });
-      const handler = new UpdateMovieHandler(moviesRepository);
-
-      await expect(
-        handler.execute(new UpdateMovieCommand(sampleEntity.id, { type: MediaType.SERIES })),
-      ).rejects.toBeInstanceOf(ConflictException);
-    });
-  });
-
   describe('DeleteMovieHandler', () => {
-    it('deletes existing movie', async () => {
-      moviesRepository.delete.mockResolvedValue({ affected: 1 } as DeleteResult);
+    it('soft-deletes existing movie', async () => {
+      moviesRepository.softDelete.mockResolvedValue({ affected: 1 } as UpdateResult);
       const handler = new DeleteMovieHandler(moviesRepository);
 
       await expect(
         handler.execute(new DeleteMovieCommand(sampleEntity.id)),
       ).resolves.toBeUndefined();
-      expect(moviesRepository.delete).toHaveBeenCalledWith({ id: sampleEntity.id });
+      expect(moviesRepository.softDelete).toHaveBeenCalledWith({ id: sampleEntity.id });
     });
 
     it('throws NotFoundException when movie does not exist', async () => {
-      moviesRepository.delete.mockResolvedValue({ affected: 0 } as DeleteResult);
+      moviesRepository.softDelete.mockResolvedValue({ affected: 0 } as UpdateResult);
       const handler = new DeleteMovieHandler(moviesRepository);
 
       await expect(handler.execute(new DeleteMovieCommand('missing-id'))).rejects.toBeInstanceOf(

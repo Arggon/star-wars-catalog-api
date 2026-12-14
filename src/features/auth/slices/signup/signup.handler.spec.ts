@@ -68,16 +68,6 @@ describe('SignupHandler', () => {
     });
   });
 
-  it('maps a unique violation race to ConflictException', async () => {
-    usersRepository.findOne.mockResolvedValue(null);
-    usersRepository.create.mockImplementation((entity) => entity as UserEntity);
-    usersRepository.save.mockRejectedValue({ code: '23505' });
-
-    await expect(
-      handler.execute(new SignupCommand('luke@rebellion.org', 'Luke', 'UseTheForce123!')),
-    ).rejects.toBeInstanceOf(ConflictException);
-  });
-
   it('throws ConflictException if email already exists', async () => {
     usersRepository.findOne.mockResolvedValue({
       id: 'existing-id',

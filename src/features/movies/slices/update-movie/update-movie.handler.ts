@@ -1,7 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { MediaType } from '../../domain/media-type.enum';
 import { MovieEntity } from '../../domain/movie.entity';
 import { MovieResponseDto } from '../movie-response.dto';
 import { toMovieResponse } from '../movie-response.mapper';
@@ -32,17 +33,18 @@ export class UpdateMovieHandler implements ICommandHandler<UpdateMovieCommand, M
     if (dto.presentation !== undefined) movie.presentation = dto.presentation;
     if (dto.continuity !== undefined) movie.continuity = dto.continuity;
 
-    try {
-      const saved = await this.moviesRepository.save(movie);
-      return toMovieResponse(saved);
-    } catch (error) {
-      const candidate = error as { code?: string; driverError?: { code?: string } } | null;
-      if (candidate?.code === '23505' || candidate?.driverError?.code === '23505') {
-        throw new ConflictException(
-          'A movie or series with the same type and externalId already exists',
-        );
-      }
-      throw error;
+    if (movie.type === MediaType.SERIES) {
+      movie.episodeId = null;
+      movie.openingCrawl = null;
+      movie.director = null;
+      movie.producer = null;
+      movie.releaseDate = null;
+    } else {
+      movie.presentation = null;
     }
+    movie.locallyModified = true;
+
+    const saved = await this.moviesRepository.save(movie);
+    return toMovieResponse(saved);
   }
 }

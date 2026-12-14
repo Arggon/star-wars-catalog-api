@@ -66,13 +66,18 @@ describe('Star Wars Catalog API (e2e)', () => {
   const mockMoviesRepo = {
     findOne: jest.fn(async ({ where }: { where: { id: string } }) => {
       const found = moviesStore.get(where.id);
-      return found ? { ...found } : null;
+      return found && !found.deletedAt ? { ...found } : null;
     }),
-    find: jest.fn(async () => Array.from(moviesStore.values())),
+    find: jest.fn(async (opts?: { withDeleted?: boolean }) => {
+      const list = Array.from(moviesStore.values());
+      return opts?.withDeleted ? list : list.filter((m) => !m.deletedAt);
+    }),
     create: jest.fn((data: Partial<MovieEntity>) => ({
       id: randomUUID(),
       createdAt: new Date(),
       updatedAt: new Date(),
+      locallyModified: false,
+      deletedAt: null,
       ...data,
     })),
     save: jest.fn(async (movie: MovieEntity) => {
@@ -80,9 +85,12 @@ describe('Star Wars Catalog API (e2e)', () => {
       moviesStore.set(saved.id, saved);
       return { ...saved };
     }),
-    delete: jest.fn(async ({ id }: { id: string }) => ({
-      affected: moviesStore.delete(id) ? 1 : 0,
-    })),
+    softDelete: jest.fn(async ({ id }: { id: string }) => {
+      const found = moviesStore.get(id);
+      if (!found || found.deletedAt) return { affected: 0 };
+      found.deletedAt = new Date();
+      return { affected: 1 };
+    }),
     upsert: jest.fn(async (items: Partial<MovieEntity>[]) => {
       for (const item of items) {
         const existing = Array.from(moviesStore.values()).find(
@@ -90,7 +98,7 @@ describe('Star Wars Catalog API (e2e)', () => {
         );
         const id = existing?.id ?? randomUUID();
         moviesStore.set(id, {
-          ...(existing ?? { createdAt: new Date() }),
+          ...(existing ?? { createdAt: new Date(), locallyModified: false, deletedAt: null }),
           ...item,
           id,
           updatedAt: new Date(),
@@ -120,7 +128,7 @@ describe('Star Wars Catalog API (e2e)', () => {
           return qb;
         }),
         getManyAndCount: jest.fn(async () => {
-          let list = Array.from(moviesStore.values());
+          let list = Array.from(moviesStore.values()).filter((m) => !m.deletedAt);
           if (filterType) list = list.filter((m) => m.type === filterType);
           if (searchTerm) list = list.filter((m) => m.title.toLowerCase().includes(searchTerm!));
           return [list.slice(skipCount, skipCount + takeCount), list.length];

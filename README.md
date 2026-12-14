@@ -20,16 +20,18 @@ Each use case lives in its own vertical slice with a controller, DTO, command or
 ```text
 src/
 ├── main.ts                             # HTTP server bootstrap
-├── app.setup.ts                        # Security headers, CORS, trust proxy, ValidationPipe, Swagger (/docs)
-├── app.module.ts                       # Root module for Config, TypeORM, Schedule, Mediator
+├── app.setup.ts                        # Security headers, CORS, trust proxy, PostgresExceptionFilter, ValidationPipe, Swagger (/docs)
+├── app.module.ts                       # Root module for Config, TypeORM, Schedule, Mediator, MigrationRunnerService
 ├── database/
 │   ├── data-source.ts                  # TypeORM CLI DataSource
+│   ├── migration-runner.service.ts     # Advisory-locked startup migration runner
 │   └── migrations/                     # PostgreSQL schema migrations
 ├── shared/
 │   ├── config/                         # Env validation and PostgreSQL config
 │   ├── cqrs/                           # Global Mediator facade over CommandBus and QueryBus
-│   ├── security/                       # JwtAuthGuard, RolesGuard, RateLimitGuard, @Auth(), @Roles(), @RateLimit()
-│   └── http/                           # Health check (/health) and pagination metadata DTO
+│   ├── database/                       # Shared PostgreSQL error helpers
+│   ├── security/                       # JwtAuthGuard, RolesGuard, ClientIpThrottlerGuard, @Auth(), @Roles()
+│   └── http/                           # Health checks (/health, /health/ready), PostgresExceptionFilter, pagination DTO
 └── features/
     ├── auth/
     │   ├── domain/user.entity.ts
@@ -58,7 +60,7 @@ The sync pipeline fetches paginated results from `https://www.swapi.tech/api/v2`
 - `/api/v2/films` stored as `type: "movie"`
 - `/api/v2/series` stored as `type: "series"`
 
-The handler upserts records on the composite unique key `(type, external_id)` after deduplicating upstream entries. `SwapiClient` restricts pagination links and redirects to the configured `SWAPI_BASE_URL` origin, detects pagination loops, skips malformed records, and skips overlapping scheduled or startup cron runs.
+The handler upserts records on the composite unique key `(type, external_id)` after deduplicating upstream entries, skipping records marked `locally_modified` or soft-deleted (`deleted_at IS NOT NULL`) so admin edits and deletions survive scheduled syncs. `SwapiClient` restricts pagination links and redirects to the configured `SWAPI_BASE_URL` origin, detects pagination loops, skips malformed records, and skips overlapping scheduled or startup cron runs.
 
 ## API endpoints and access control
 
@@ -66,14 +68,15 @@ Swagger UI runs at `/docs` and exposes the OpenAPI JSON schema at `/docs-json` w
 
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Public | Service health check |
+| `GET` | `/health` | Public | Service liveness check |
+| `GET` | `/health/ready` | Public | Database readiness check (`SELECT 1`, returns `503` if DB is unavailable) |
 | `POST` | `/auth/signup` | Public (`5 req/min`/IP) | Register a `USER` and receive a JWT (`429` with `Retry-After` if exceeded) |
 | `POST` | `/auth/login` | Public (`10 req/min`/IP) | Authenticate as `USER` or `ADMIN` and receive a JWT (`429` with `Retry-After` if exceeded) |
 | `GET` | `/movies` | Public | Paginated summary list (`?type=movie\|series&search=...&page=1&limit=10`), escapes `ILIKE` wildcards (`%`, `_`, `\`), omits `openingCrawl` and `null` fields |
 | `GET` | `/movies/:id` | `USER`, `ADMIN` | Full details by UUID including `openingCrawl` when present, omits `null` fields |
 | `POST` | `/movies` | `ADMIN` | Create a movie or series |
-| `PATCH` | `/movies/:id` | `ADMIN` | Partially update a movie or series |
-| `DELETE` | `/movies/:id` | `ADMIN` | Delete a movie or series |
+| `PATCH` | `/movies/:id` | `ADMIN` | Partially update a movie or series (sets `locally_modified = true` and clears cross-type fields when changing `type`) |
+| `DELETE` | `/movies/:id` | `ADMIN` | Soft-delete a movie or series (`deleted_at` timestamp, protected from sync re-creation) |
 | `POST` | `/movies/sync` | `ADMIN` | Trigger SWAPI v2 sync (`?scope=all\|films\|series`) |
 
 JWTs are pinned to `HS256` and validated against the live database user on every request, so deleted or demoted users lose access immediately. `AdminSeedService` only seeds `ADMIN_EMAIL` when absent and never auto-promotes an existing non-`ADMIN` user. Public signup always creates `USER` accounts.
@@ -108,7 +111,7 @@ npm install
 npm run start:dev
 ```
 
-TypeORM runs pending migrations automatically on startup when `DATABASE_SYNCHRONIZE=false`. You can also run `npm run migration:run` manually.
+Pending migrations run on startup under a PostgreSQL advisory lock (`MigrationRunnerService`) when `DATABASE_SYNCHRONIZE=false` (controllable via `DATABASE_RUN_MIGRATIONS`). You can also run `npm run migration:run` manually.
 
 - API base URL: `http://localhost:3000`
 - Swagger UI: `http://localhost:3000/docs`
@@ -127,6 +130,7 @@ TypeORM runs pending migrations automatically on startup when `DATABASE_SYNCHRON
 npm test
 npm run test:cov
 npm run test:e2e
+npm run test:e2e:pg   # Requires local PostgreSQL (uses starwars_catalog_test)
 npm run lint
 npm run lint:fix
 npm run build
@@ -146,5 +150,5 @@ This repository includes a multi-stage `Dockerfile` (running as non-root `USER n
    - `JWT_SECRET` set to a random string of at least 16 characters, or let `render.yaml` generate it (startup validation rejects the `.env.example` placeholder in production, as well as invalid `JWT_EXPIRES_IN` or `SWAPI_SYNC_CRON` values).
    - `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the bootstrap admin account.
    - `SWAPI_SYNC_ON_STARTUP=true` to sync SWAPI v2 films and series on first boot.
-   - Optional: `CORS_ORIGINS` (comma-separated allowed origins), `TRUST_PROXY_HOPS` (`0`–`10`, defaults to `3` on Render and `1` otherwise; `RateLimitGuard` also reads `CF-Connecting-IP` on Render), and `AUTH_RATE_LIMIT_ENABLED` (defaults to `true` outside `NODE_ENV=test`).
+   - Optional: `CORS_ORIGINS` (comma-separated allowed origins), `TRUST_PROXY_HOPS` (`0`–`10`, defaults to `3` on Render and `1` otherwise; `ClientIpThrottlerGuard` also reads `CF-Connecting-IP` on Render), `DATABASE_RUN_MIGRATIONS` (defaults to `true` when `DATABASE_SYNCHRONIZE=false` outside `test`), and `AUTH_RATE_LIMIT_ENABLED` (defaults to `true` outside `NODE_ENV=test`).
 4. Once deployed, open Swagger UI at `https://<your-service>.onrender.com/docs`.

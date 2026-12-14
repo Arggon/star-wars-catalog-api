@@ -35,7 +35,7 @@ export class MovieResponseDto {
   @ApiPropertyOptional({ type: String, example: 'Gary Kurtz, Rick McCallum' })
   producer?: string;
 
-  @ApiPropertyOptional({ type: String, example: '1977-05-25' })
+  @ApiPropertyOptional({ type: String, format: 'date', example: '1977-05-25' })
   releaseDate?: string;
 
   @ApiPropertyOptional({ type: String, example: 'live-action' })

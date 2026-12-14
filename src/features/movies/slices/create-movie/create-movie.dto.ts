@@ -3,10 +3,12 @@ import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsDateString,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -65,9 +67,9 @@ export class CreateMovieDto {
   @IsOptional()
   producer?: string;
 
-  @ApiPropertyOptional({ example: '2027-05-25', maxLength: 32 })
-  @IsString()
-  @MaxLength(32)
+  @ApiPropertyOptional({ example: '2027-05-25', format: 'date' })
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'releaseDate must be in YYYY-MM-DD format' })
   @IsOptional()
   releaseDate?: string;
 
