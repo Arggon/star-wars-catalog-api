@@ -11,26 +11,26 @@ export class ListMoviesQueryDto {
   @IsOptional()
   type?: MediaType;
 
-  @ApiPropertyOptional({ description: 'Case-insensitive title search', example: 'Mandalorian' })
+  @ApiPropertyOptional({ description: 'Case-insensitive title search (e.g. Mandalorian)' })
   @IsString()
   @MaxLength(100)
   @IsOptional()
   search?: string;
 
-  @ApiPropertyOptional({ default: 1, minimum: 1 })
+  @ApiPropertyOptional({ type: 'integer', default: 1, minimum: 1 })
   @Transform(({ value }) => Number(value))
   @IsInt()
   @Min(1)
   @IsOptional()
-  page = 1;
+  page: number = 1;
 
-  @ApiPropertyOptional({ default: 10, minimum: 1, maximum: 100 })
+  @ApiPropertyOptional({ type: 'integer', default: 10, minimum: 1, maximum: 100 })
   @Transform(({ value }) => Number(value))
   @IsInt()
   @Min(1)
   @Max(100)
   @IsOptional()
-  limit = 10;
+  limit: number = 10;
 }
 
 export class PaginatedMoviesResponseDto {
