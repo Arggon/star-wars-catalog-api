@@ -1,0 +1,351 @@
+import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import * as bcrypt from 'bcryptjs';
+import { randomUUID } from 'crypto';
+import * as request from 'supertest';
+import { AuthModule } from '../src/features/auth/auth.module';
+import { UserEntity } from '../src/features/auth/domain/user.entity';
+import { MediaType } from '../src/features/movies/domain/media-type.enum';
+import { MovieEntity } from '../src/features/movies/domain/movie.entity';
+import { SwapiClient } from '../src/features/movies/infrastructure/swapi.client';
+import { MoviesModule } from '../src/features/movies/movies.module';
+import { configureApp } from '../src/app.setup';
+import { MediatorModule } from '../src/shared/cqrs/mediator.module';
+import { HealthController } from '../src/shared/http/health.controller';
+import { Role } from '../src/shared/security/roles.enum';
+
+describe('Star Wars Catalog API (e2e)', () => {
+  let app: INestApplication;
+  const usersStore = new Map<string, UserEntity>();
+  const moviesStore = new Map<string, MovieEntity>();
+
+  const mockUsersRepo = {
+    findOne: jest.fn(async ({ where }: { where: { email?: string; id?: string } }) => {
+      for (const user of usersStore.values()) {
+        if (where.email && user.email === where.email) return { ...user };
+        if (where.id && user.id === where.id) return { ...user };
+      }
+      return null;
+    }),
+    create: jest.fn((data: Partial<UserEntity>): UserEntity => ({
+      id: randomUUID(),
+      email: '',
+      name: '',
+      passwordHash: '',
+      role: Role.USER,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...data,
+    })),
+    save: jest.fn(async (user: UserEntity) => {
+      const saved = { ...user, id: user.id ?? randomUUID(), updatedAt: new Date() };
+      usersStore.set(saved.id, saved);
+      return { ...saved };
+    }),
+    createQueryBuilder: jest.fn(() => {
+      let targetEmail = '';
+      return {
+        addSelect: jest.fn().mockReturnThis(),
+        where: jest.fn((_sql: string, params: { email: string }) => {
+          targetEmail = params.email;
+          return {
+            getOne: jest.fn(async () => {
+              for (const user of usersStore.values()) {
+                if (user.email === targetEmail) return { ...user };
+              }
+              return null;
+            }),
+          };
+        }),
+      };
+    }),
+  };
+
+  const mockMoviesRepo = {
+    findOne: jest.fn(async ({ where }: { where: { id: string } }) => {
+      const found = moviesStore.get(where.id);
+      return found ? { ...found } : null;
+    }),
+    find: jest.fn(async () => Array.from(moviesStore.values())),
+    create: jest.fn((data: Partial<MovieEntity>) => ({
+      id: randomUUID(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...data,
+    })),
+    save: jest.fn(async (movie: MovieEntity) => {
+      const saved = { ...movie, id: movie.id ?? randomUUID(), updatedAt: new Date() };
+      moviesStore.set(saved.id, saved);
+      return { ...saved };
+    }),
+    delete: jest.fn(async ({ id }: { id: string }) => ({
+      affected: moviesStore.delete(id) ? 1 : 0,
+    })),
+    upsert: jest.fn(async (items: Partial<MovieEntity>[]) => {
+      for (const item of items) {
+        const existing = Array.from(moviesStore.values()).find(
+          (m) => m.type === item.type && m.externalId === item.externalId,
+        );
+        const id = existing?.id ?? randomUUID();
+        moviesStore.set(id, {
+          ...(existing ?? { createdAt: new Date() }),
+          ...item,
+          id,
+          updatedAt: new Date(),
+        } as MovieEntity);
+      }
+    }),
+    createQueryBuilder: jest.fn(() => {
+      let filterType: MediaType | undefined;
+      let searchTerm: string | undefined;
+      let skipCount = 0;
+      let takeCount = 10;
+
+      const qb: Record<string, jest.Mock> = {
+        andWhere: jest.fn((_sql: string, params: { type?: MediaType; search?: string }) => {
+          if (params.type) filterType = params.type;
+          if (params.search) searchTerm = params.search.replace(/%/g, '').toLowerCase();
+          return qb;
+        }),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn((n: number) => {
+          skipCount = n;
+          return qb;
+        }),
+        take: jest.fn((n: number) => {
+          takeCount = n;
+          return qb;
+        }),
+        getManyAndCount: jest.fn(async () => {
+          let list = Array.from(moviesStore.values());
+          if (filterType) list = list.filter((m) => m.type === filterType);
+          if (searchTerm) list = list.filter((m) => m.title.toLowerCase().includes(searchTerm!));
+          return [list.slice(skipCount, skipCount + takeCount), list.length];
+        }),
+      };
+
+      return qb;
+    }),
+  };
+
+  const mockSwapiClient = {
+    fetchFilms: jest.fn(async () => [
+      {
+        type: MediaType.MOVIE,
+        externalId: '1',
+        swapiUrl: 'https://www.swapi.tech/api/v2/films/1',
+        title: 'A New Hope',
+        description: 'Classic episode IV',
+        episodeId: 4,
+        openingCrawl: 'It is a period of civil war.',
+        director: 'George Lucas',
+        producer: 'Gary Kurtz',
+        releaseDate: '1977-05-25',
+        creators: null,
+        presentation: null,
+        firstAirDate: null,
+        lastAirDate: null,
+        continuity: ['canon'],
+      },
+    ]),
+    fetchSeries: jest.fn(async () => [
+      {
+        type: MediaType.SERIES,
+        externalId: '4',
+        swapiUrl: 'https://www.swapi.tech/api/v2/series/4',
+        title: 'The Mandalorian',
+        description: 'Din Djarin and Grogu.',
+        episodeId: null,
+        openingCrawl: null,
+        director: null,
+        producer: null,
+        releaseDate: null,
+        creators: ['Jon Favreau'],
+        presentation: 'live-action',
+        firstAirDate: '2019-11-12',
+        lastAirDate: null,
+        continuity: ['canon'],
+      },
+    ]),
+  };
+
+  beforeAll(async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.JWT_SECRET = 'super-secret-e2e-jwt-key-for-tests-12345';
+    process.env.JWT_EXPIRES_IN = '1h';
+    process.env.ADMIN_EMAIL = 'admin@starwars.dev';
+    process.env.ADMIN_PASSWORD = 'AdminPassword123!';
+
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true }),
+        ScheduleModule.forRoot(),
+        MediatorModule,
+        AuthModule,
+        MoviesModule,
+      ],
+      controllers: [HealthController],
+    })
+      .overrideProvider(getRepositoryToken(UserEntity))
+      .useValue(mockUsersRepo)
+      .overrideProvider(getRepositoryToken(MovieEntity))
+      .useValue(mockMoviesRepo)
+      .overrideProvider(SwapiClient)
+      .useValue(mockSwapiClient)
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    configureApp(app);
+    await app.init();
+
+    // Ensure admin password hash is present if seeded
+    const admin = await mockUsersRepo.findOne({ where: { email: 'admin@starwars.dev' } });
+    if (!admin) {
+      await mockUsersRepo.save(
+        mockUsersRepo.create({
+          email: 'admin@starwars.dev',
+          name: 'Grand Moff Admin',
+          passwordHash: await bcrypt.hash('AdminPassword123!', 10),
+          role: Role.ADMIN,
+        }),
+      );
+    }
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('serves health check and OpenAPI Swagger spec', async () => {
+    await request(app.getHttpServer()).get('/health').expect(200);
+    const docs = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    expect(docs.body.openapi).toBeDefined();
+    expect(docs.body.paths['/movies/sync']).toBeDefined();
+    expect(docs.body.components.securitySchemes.jwt).toBeDefined();
+  });
+
+  it('enforces full auth, RBAC, CRUD, and SWAPI v2 sync flow', async () => {
+    // 1. Signup regular user
+    const signupRes = await request(app.getHttpServer())
+      .post('/auth/signup')
+      .send({
+        email: 'luke@rebellion.org',
+        name: 'Luke Skywalker',
+        password: 'UseTheForce123!',
+      })
+      .expect(201);
+
+    const userToken = signupRes.body.accessToken as string;
+    expect(signupRes.body.user.role).toBe(Role.USER);
+
+    // 2. Duplicate signup rejected
+    await request(app.getHttpServer())
+      .post('/auth/signup')
+      .send({
+        email: 'luke@rebellion.org',
+        name: 'Luke Clone',
+        password: 'UseTheForce123!',
+      })
+      .expect(409);
+
+    // 3. Login seeded admin
+    const adminLoginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({
+        email: 'admin@starwars.dev',
+        password: 'AdminPassword123!',
+      })
+      .expect(200);
+
+    const adminToken = adminLoginRes.body.accessToken as string;
+    expect(adminLoginRes.body.user.role).toBe(Role.ADMIN);
+
+    // 4. Regular user cannot sync or create
+    await request(app.getHttpServer())
+      .post('/movies/sync')
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/movies')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ title: 'Unauthorized Movie' })
+      .expect(403);
+
+    // 5. Admin syncs SWAPI v2 films & series
+    const syncRes = await request(app.getHttpServer())
+      .post('/movies/sync')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    expect(syncRes.body.syncedTotal).toBe(2);
+
+    // 6. Public listing works without token and supports type filter
+    const listRes = await request(app.getHttpServer()).get('/movies').expect(200);
+    expect(listRes.body.items).toHaveLength(2);
+
+    const seriesListRes = await request(app.getHttpServer()).get('/movies?type=series').expect(200);
+    expect(seriesListRes.body.items).toHaveLength(1);
+    expect(seriesListRes.body.items[0].title).toBe('The Mandalorian');
+
+    const syncedId = listRes.body.items[0].id as string;
+
+    // 7. Movie detail requires auth; both USER and ADMIN have access
+    await request(app.getHttpServer()).get(`/movies/${syncedId}`).expect(401);
+
+    await request(app.getHttpServer())
+      .get(`/movies/${syncedId}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .get(`/movies/${syncedId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    // 8. Admin creates, updates, and deletes a movie; USER is forbidden
+    const createRes = await request(app.getHttpServer())
+      .post('/movies')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        type: MediaType.MOVIE,
+        title: 'Heir to the Empire',
+        director: 'Dave Filoni',
+      })
+      .expect(201);
+
+    const createdId = createRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .patch(`/movies/${createdId}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ title: 'Hacked' })
+      .expect(403);
+
+    const updateRes = await request(app.getHttpServer())
+      .patch(`/movies/${createdId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ title: 'Star Wars: Heir to the Empire' })
+      .expect(200);
+    expect(updateRes.body.title).toBe('Star Wars: Heir to the Empire');
+
+    await request(app.getHttpServer())
+      .delete(`/movies/${createdId}`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .delete(`/movies/${createdId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(204);
+
+    await request(app.getHttpServer())
+      .get(`/movies/${createdId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(404);
+  });
+});
