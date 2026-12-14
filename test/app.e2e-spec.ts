@@ -228,6 +228,33 @@ describe('Star Wars Catalog API (e2e)', () => {
     expect(docs.body.components.securitySchemes.jwt).toBeDefined();
   });
 
+  it('emits valid scalar OpenAPI schemas without Object placeholders', async () => {
+    const docs = await request(app.getHttpServer()).get('/docs-json').expect(200);
+
+    expect(docs.body.components.schemas.Object).toBeUndefined();
+
+    const listParams = docs.body.paths['/movies'].get.parameters as Array<{
+      name: string;
+      schema: { type?: string; allOf?: unknown[] };
+    }>;
+    const byName = new Map(listParams.map((param) => [param.name, param.schema]));
+
+    expect(byName.get('type')?.type).toBe('string');
+    expect(byName.get('search')?.type).toBe('string');
+    expect(byName.get('page')?.type).toBe('integer');
+    expect(byName.get('page')?.allOf).toBeUndefined();
+    expect(byName.get('limit')?.type).toBe('integer');
+    expect(byName.get('limit')?.allOf).toBeUndefined();
+
+    const movieProps = docs.body.components.schemas.MovieResponseDto.properties as Record<
+      string,
+      { type?: string }
+    >;
+    for (const [propName, schema] of Object.entries(movieProps)) {
+      expect({ propName, type: schema.type }).not.toEqual({ propName, type: 'object' });
+    }
+  });
+
   it('enforces full auth, RBAC, CRUD, and SWAPI v2 sync flow', async () => {
     // 1. Signup regular user
     const signupRes = await request(app.getHttpServer())
