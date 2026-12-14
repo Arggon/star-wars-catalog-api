@@ -32,7 +32,7 @@ function MaxBytes(max: number, options?: ValidationOptions) {
 }
 
 export class SignupDto {
-  @ApiProperty({ example: 'luke@rebellion.org' })
+  @ApiProperty({ example: 'luke@rebellion.org', maxLength: 255 })
   @Transform(trimString)
   @IsEmail()
   @MaxLength(255)
@@ -57,7 +57,7 @@ export class AuthUserDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ example: 'luke@rebellion.org' })
+  @ApiProperty({ example: 'luke@rebellion.org', maxLength: 255 })
   email!: string;
 
   @ApiProperty({ example: 'Luke Skywalker' })

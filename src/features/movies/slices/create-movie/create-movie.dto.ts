@@ -31,20 +31,23 @@ export class CreateMovieDto {
   @MaxLength(255)
   title!: string;
 
-  @ApiPropertyOptional({ example: 'Grand Admiral Thrawn rallies the Imperial remnant.' })
+  @ApiPropertyOptional({
+    example: 'Grand Admiral Thrawn rallies the Imperial remnant.',
+    maxLength: 5000,
+  })
   @IsString()
   @MaxLength(5000)
   @IsOptional()
   description?: string;
 
-  @ApiPropertyOptional({ example: 10, minimum: 1 })
+  @ApiPropertyOptional({ example: 10, minimum: 1, maximum: 2147483647 })
   @IsInt()
   @Min(1)
   @Max(2147483647)
   @IsOptional()
   episodeId?: number;
 
-  @ApiPropertyOptional({ example: 'Five years after the Battle of Endor...' })
+  @ApiPropertyOptional({ example: 'Five years after the Battle of Endor...', maxLength: 10000 })
   @IsString()
   @MaxLength(10000)
   @IsOptional()
@@ -74,7 +77,7 @@ export class CreateMovieDto {
   @IsOptional()
   presentation?: string;
 
-  @ApiPropertyOptional({ type: [String], example: ['canon'] })
+  @ApiPropertyOptional({ type: [String], example: ['canon'], maxItems: 20 })
   @IsArray()
   @ArrayMaxSize(20)
   @IsString({ each: true })

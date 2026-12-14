@@ -20,7 +20,7 @@ Each use case lives in its own vertical slice with a controller, DTO, command or
 ```text
 src/
 ├── main.ts                             # HTTP server bootstrap
-├── app.setup.ts                        # Global ValidationPipe and Swagger (/docs)
+├── app.setup.ts                        # Security headers, CORS, trust proxy, ValidationPipe, Swagger (/docs)
 ├── app.module.ts                       # Root module for Config, TypeORM, Schedule, Mediator
 ├── database/
 │   ├── data-source.ts                  # TypeORM CLI DataSource
@@ -28,7 +28,7 @@ src/
 ├── shared/
 │   ├── config/                         # Env validation and PostgreSQL config
 │   ├── cqrs/                           # Global Mediator facade over CommandBus and QueryBus
-│   ├── security/                       # JwtAuthGuard, RolesGuard, @Auth(), @Roles()
+│   ├── security/                       # JwtAuthGuard, RolesGuard, RateLimitGuard, @Auth(), @Roles(), @RateLimit()
 │   └── http/                           # Health check (/health) and pagination metadata DTO
 └── features/
     ├── auth/
@@ -58,7 +58,7 @@ The sync pipeline fetches paginated results from `https://www.swapi.tech/api/v2`
 - `/api/v2/films` stored as `type: "movie"`
 - `/api/v2/series` stored as `type: "series"`
 
-The handler upserts records on the composite unique key `(type, external_id)`. Repeated manual or cron syncs update existing entries without creating duplicates.
+The handler upserts records on the composite unique key `(type, external_id)` after deduplicating upstream entries. `SwapiClient` restricts pagination links and redirects to the configured `SWAPI_BASE_URL` origin, detects pagination loops, skips malformed records, and skips overlapping scheduled or startup cron runs.
 
 ## API endpoints and access control
 
@@ -67,16 +67,16 @@ Swagger UI runs at `/docs` and exposes the OpenAPI JSON schema at `/docs-json` w
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
 | `GET` | `/health` | Public | Service health check |
-| `POST` | `/auth/signup` | Public | Register a `USER` and receive a JWT |
-| `POST` | `/auth/login` | Public | Authenticate as `USER` or `ADMIN` and receive a JWT |
-| `GET` | `/movies` | Public | Paginated summary list (`?type=movie\|series&search=...&page=1&limit=10`), omits `openingCrawl` and `null` fields |
+| `POST` | `/auth/signup` | Public (`5 req/min`/IP) | Register a `USER` and receive a JWT (`429` with `Retry-After` if exceeded) |
+| `POST` | `/auth/login` | Public (`10 req/min`/IP) | Authenticate as `USER` or `ADMIN` and receive a JWT (`429` with `Retry-After` if exceeded) |
+| `GET` | `/movies` | Public | Paginated summary list (`?type=movie\|series&search=...&page=1&limit=10`), escapes `ILIKE` wildcards (`%`, `_`, `\`), omits `openingCrawl` and `null` fields |
 | `GET` | `/movies/:id` | `USER`, `ADMIN` | Full details by UUID including `openingCrawl` when present, omits `null` fields |
 | `POST` | `/movies` | `ADMIN` | Create a movie or series |
 | `PATCH` | `/movies/:id` | `ADMIN` | Partially update a movie or series |
 | `DELETE` | `/movies/:id` | `ADMIN` | Delete a movie or series |
 | `POST` | `/movies/sync` | `ADMIN` | Trigger SWAPI v2 sync (`?scope=all\|films\|series`) |
 
-`AdminSeedService` bootstraps an `ADMIN` account at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`. Public signup always creates `USER` accounts.
+JWTs are pinned to `HS256` and validated against the live database user on every request, so deleted or demoted users lose access immediately. `AdminSeedService` only seeds `ADMIN_EMAIL` when absent and never auto-promotes an existing non-`ADMIN` user. Public signup always creates `USER` accounts.
 
 ## Local development
 
@@ -98,6 +98,8 @@ The default values in `.env.example` match `docker-compose.yml`, including the b
 ```bash
 docker compose up -d
 ```
+
+`docker-compose.yml` binds PostgreSQL to `127.0.0.1` (loopback only).
 
 ### 3. Install dependencies and run the API
 
@@ -126,20 +128,23 @@ npm test
 npm run test:cov
 npm run test:e2e
 npm run lint
+npm run lint:fix
 npm run build
 ```
 
 ## Deploy on Render and Neon
 
-This repository includes a multi-stage `Dockerfile` and a `render.yaml` blueprint.
+This repository includes a multi-stage `Dockerfile` (running as non-root `USER node`) and a `render.yaml` blueprint.
 
 1. Create a free PostgreSQL database on [Neon](https://neon.tech) and copy its pooled connection string as `DATABASE_URL`.
 2. Deploy with [Deploy to Render](https://render.com/deploy?repo=https://github.com/Arggon/star-wars-catalog-api), or create a Docker Web Service on [Render](https://render.com) connected to `https://github.com/Arggon/star-wars-catalog-api`.
 3. Set these environment variables:
-   - `DATABASE_URL` set to your Neon Postgres connection string. SSL turns on automatically when `sslmode=require` is present or `DATABASE_SSL=true`.
+   - `DATABASE_URL` set to your Neon Postgres connection string. SSL turns on automatically when `sslmode=require` is present or `DATABASE_SSL=true` (shared by both the API and `migration:run` CLI).
    - `DATABASE_SSL=true`
-   - `DATABASE_SYNCHRONIZE=false`
-   - `JWT_SECRET` set to a random string of at least 16 characters, or let `render.yaml` generate it.
+   - `DATABASE_SSL_REJECT_UNAUTHORIZED=true` (default; set to `false` only for self-signed DB certificates).
+   - `DATABASE_SYNCHRONIZE=false` (startup validation rejects `true` in production).
+   - `JWT_SECRET` set to a random string of at least 16 characters, or let `render.yaml` generate it (startup validation rejects the `.env.example` placeholder in production, as well as invalid `JWT_EXPIRES_IN` or `SWAPI_SYNC_CRON` values).
    - `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the bootstrap admin account.
    - `SWAPI_SYNC_ON_STARTUP=true` to sync SWAPI v2 films and series on first boot.
+   - Optional: `CORS_ORIGINS` (comma-separated allowed origins), `TRUST_PROXY_HOPS` (`0`–`10`, defaults to `3` on Render and `1` otherwise; `RateLimitGuard` also reads `CF-Connecting-IP` on Render), and `AUTH_RATE_LIMIT_ENABLED` (defaults to `true` outside `NODE_ENV=test`).
 4. Once deployed, open Swagger UI at `https://<your-service>.onrender.com/docs`.

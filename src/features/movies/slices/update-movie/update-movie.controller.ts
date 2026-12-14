@@ -1,6 +1,7 @@
 import { Body, Controller, Param, ParseUUIDPipe, Patch } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -26,6 +27,9 @@ export class UpdateMovieController {
   @ApiOkResponse({ type: MovieResponseDto })
   @ApiBadRequestResponse({ description: 'Invalid UUID or validation error' })
   @ApiNotFoundResponse({ description: 'Movie or series not found' })
+  @ApiConflictResponse({
+    description: 'Conflict with existing movie or series type and externalId',
+  })
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateMovieDto,
